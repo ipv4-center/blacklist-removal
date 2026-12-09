@@ -60,6 +60,7 @@ git clone https://github.com/ipv4-center/blacklist-removal.git
 cd blacklist-removal
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+git config core.hooksPath .githooks   # opsiyonel: AI ajanı co-author satırını siler
 ```
 
 Chrome gerekir (tarayıcı tabanlı sağlayıcılar için). macOS/Linux'ta

@@ -25,7 +25,13 @@ cd blacklist-removal
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp data/proxy-creds.example.tsv data/proxy-creds.tsv   # fill in (gitignored)
+git config core.hooksPath .githooks                    # one-off, keeps commit metadata clean
 ```
+
+`.githooks/prepare-commit-msg` strips the `Co-authored-by: Cursor <…>` trailer that
+AI coding agents append to every commit they run, which otherwise shows up on
+GitHub as a second commit author. The setting is repository-local and is not
+committed, so each clone needs the one line above.
 
 The dependency is optional: `pip install -e .` also installs a `blremoval`
 command.

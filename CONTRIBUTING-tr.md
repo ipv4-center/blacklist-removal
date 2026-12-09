@@ -23,7 +23,13 @@ cd blacklist-removal
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp data/proxy-creds.example.tsv data/proxy-creds.tsv   # doldur (gitignore'da)
+git config core.hooksPath .githooks                    # tek seferlik, commit metadata temiz kalsın
 ```
+
+`.githooks/prepare-commit-msg`, AI kodlama ajanlarının her commite eklediği
+`Co-authored-by: Cursor <…>` satırını siler; yoksa GitHub ikinci bir commit yazarı
+gösterir. Ayar repo-yereldir ve commit'lenmez, bu yüzden her klon bu tek satırı
+çalıştırmalı.
 
 Bağımlılık yok sayılır: `pip install -e .` kurarsan `blremoval` komutu da
 gelir.

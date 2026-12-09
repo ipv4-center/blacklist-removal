@@ -61,6 +61,7 @@ git clone https://github.com/ipv4-center/blacklist-removal.git
 cd blacklist-removal
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+git config core.hooksPath .githooks   # optional: strips AI-agent co-author trailers
 ```
 
 Chrome is required (for browser-based providers). It is found automatically on

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Removes the "Co-authored-by: Cursor <cursoragent@cursor.com>" trailer that the
+# Cursor agent appends to every `git commit` it runs (it injects --trailer on the
+# command line; there is no setting to turn it off). Without this hook GitHub
+# shows a second author ("cursoragent") on every agent-made commit.
+#
+# Enabled per-repository (not committed to .git/, so it survives clones):
+#   git config core.hooksPath .githooks
+#
+# Note: prepare-commit-msg is NOT skipped by --no-verify, so the trailer is
+# stripped even when someone commits with -n.
+
+MSG_FILE="$1"
+[ -f "$MSG_FILE" ] || exit 0
+
+# Drop the Cursor co-author trailer (any casing / surrounding whitespace).
+perl -0pi -e 's/^[ \t]*[Cc]o-[Aa]uthored-[Bb]y:[ \t]*Cursor[ \t]*<[^>]*>[ \t]*\r?\n?//gmi' "$MSG_FILE"
+
+# Collapse the blank lines the removal may leave behind; keep one trailing newline.
+perl -0pi -e 's/\n{3,}/\n\n/g; s/\s+\z/\n/' "$MSG_FILE"
+
+exit 0
