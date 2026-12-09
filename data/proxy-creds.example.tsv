@@ -1,0 +1,19 @@
+# blremoval proxy kimlik dosyası ŞABLONU
+#
+# Kopyala -> "proxy-creds.tsv" yap, doldur. Bu dosya .gitignore'da;
+# asla commit etme ve asla kaynak koduna gömme.
+#
+# Kolonlar SEKME ile ayrılır:  çıkış IP   port   kullanıcı   şifre
+#
+# `gateway` satırı zorunludur (ya burada, ya --gateway ile,
+# ya da BLREMOVAL_GATEWAY ortam değişkeni ile).
+#
+# gateway: proxy-sunucunuz.example.net
+#
+# NOT: Manuel doldurmak yerine proxy sağlayıcının panelinden kopyaladığın
+# tabloyu doğrudan kullanabilirsin:
+#     python -m blremoval init-creds --from panel-tablosu.tsv --gateway proxy-sunucunuz.example.net
+#
+# exit_ip        port    username            password
+# 203.0.113.10   14821   pool_user_a1b2c3    secret1111
+# 203.0.113.11   14822   pool_user_d4e5f6    secret2222

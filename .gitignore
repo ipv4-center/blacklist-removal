@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+
+# İşletim sistemi
+.DS_Store
+Thumbs.db
+
+# ------------------------------------------------------------------ HASSAS
+# Proxy kimlik bilgileri — ASLA commit edilmez.
+# Şablon: data/proxy-creds.example.tsv
+data/proxy-creds.tsv
+data/creds*.tsv
+*creds*.tsv
+!data/proxy-creds.example.tsv
+!examples/*example*.tsv
+
+# Çalışan müşteri verileri (IP listeleri, loglar, tarama çıktıları)
+data/*.txt
+data/*.csv
+data/logs/
+!data/notes.example.txt
+!data/ips.example.txt
+
+# Ortam değişkenleri / sırlar
+*.env
+!.env.example
+
+# IDE
+.idea/
+.vscode/

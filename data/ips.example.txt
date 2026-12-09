@@ -1,0 +1,15 @@
+# Delist / scan hedefi IP listesi ŞABLONU
+#
+# Kopyala -> "ips.txt" yap. Satır başına bir IP. `#` ile başlayan satırlar
+# ve geçersiz satırlar yok sayılır.
+#
+# CSV de kabul edilir; o durumda "ip" adında bir sütun olmalı:
+#     ip,not
+#     203.0.113.10,musteri-a
+#
+# Genelde elle yazılmaz; `scan` komutu listeli IP'leri bu biçimde yazar:
+#     python -m blremoval scan --ips tum-ip.txt --listed-out data/ips.txt
+
+203.0.113.10
+203.0.113.11
+203.0.113.12

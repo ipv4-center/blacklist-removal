@@ -1,0 +1,6 @@
+# Proxy sağlayıcından kopyalanan tablo ÖRNEĞİ
+# (kolon adları ve sırası sağlayıcıya göre değişir; init-creds hepsini tanır)
+Port	Çıkış IP	Kullanıcı	Şifre	Proxy String
+14821	203.0.113.1	pool_user_a1b2c3	secret1111	pool_user_a1b2c3:secret1111@proxy.example.net:14821
+14822	203.0.113.2	pool_user_d4e5f6	secret2222	pool_user_d4e5f6:secret2222@proxy.example.net:14822
+14823	203.0.113.3	pool_user_789abc	secret3333	pool_user_789abc:secret3333@proxy.example.net:14823

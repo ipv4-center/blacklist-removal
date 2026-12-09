@@ -1,0 +1,31 @@
+Form açıklama metni ŞABLONU — delist sırasında "notes" alanına yazılır.
+
+KURALLAR
+  * İngilizce yaz (bazı operatörler kural olarak İngilizce ister).
+  * Kısa ve somut ol. Gönüllüler yüzlerce talep okuyor; 3-5 cümle yeter.
+  * Şunları MUTLAKA belirt:
+      - Bu IP'lerin/alt ağın sana (veya müşterine) ait olduğu
+      - Listelenmeye neyin sebep olduğu (veya ne bulduğun)
+      - Sorunu nasıl KALICI olarak çözdüğün
+      - Neden kendini kendin kaldıramadığın (hesap/RPC key yokluğu vb.)
+  * Operatör "hizmet sağlayıcıysan bunu açıkça beyan et" diyorsa beyan et;
+    gizlemek reddedilme sebebidir.
+  * Kopyala-yapıştır izlenimi veren uzun şablonlardan kaçın.
+
+ÖRNEK (kısa ve çalışan)
+-------------------------------------------------------------------------
+Hi,
+
+The subnet was used (leased) before by another ISP company. The lease is
+terminated and the subnet is now announced under a different AS, so we
+would like to remove all previous blacklist records.
+
+The addresses are now used exclusively for authenticated proxy services
+(unique username and password per session); unauthenticated use is no
+longer possible, so the reported condition cannot recur.
+
+Thank you for your time.
+-------------------------------------------------------------------------
+
+Kendi metnini yazdıktan sonra:
+    python -m blremoval delist --provider dronebl --ips data/ips.txt --notes data/notes.txt
