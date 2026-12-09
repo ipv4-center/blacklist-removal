@@ -1,16 +1,17 @@
-"""Yapılandırma, yol sabitleri ve proxy kimlik bilgisi yükleme.
+"""Configuration, path constants and proxy credential loading.
 
-Kimlik bilgileri ASLA kaynak koda gömülmez. Tek kaynak: bir TSV dosyası
-(`data/proxy-creds.tsv`, repo dışında tutulur / .gitignore'da).
+Credentials are NEVER embedded in source code. The single source is a TSV file
+(`data/proxy-creds.tsv`, kept out of the repo / in .gitignore).
 
-TSV biçimi (sekme ayrımlı, `#` ile başlayan satırlar yorum):
+TSV format (tab-separated, lines starting with `#` are comments):
 
     # exit_ip       port    username            password
     203.0.113.10    14822   pool_user_a1b2c3    secret123
     203.0.113.11    14823   pool_user_d4e5f6    secret456
 
-Ayrıca `blremoval init-creds` komutu, proxy sağlayıcından aldığın
-"IP, port, kullanıcı, şifre" tablosunu bu biçime çevirir.
+The `blremoval init-creds` command also converts the
+"IP, port, username, password" table you get from your proxy provider into
+this format.
 """
 from __future__ import annotations
 
@@ -33,8 +34,8 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-# Çıkış IP'sini geri yansıtan genel uç noktalar. Kendi sunucun varsa onu
-# tercih et (hız + gizlilik); dış servise IP bilgisi dışında veri gitmez.
+# Public endpoints that echo back your exit IP. Prefer your own server if you
+# have one (speed + privacy); nothing but your IP goes to the external service.
 EXIT_IP_ECHO_URLS = [
     "http://www.usenix.org.uk/content/whatismyip",
     "https://api.ipify.org",
@@ -44,7 +45,7 @@ EXIT_IP_ECHO_URLS = [
 
 @dataclass
 class Proxy:
-    """Tek bir çıkış IP'sinin proxy erişim bilgisi."""
+    """Proxy access details for a single exit IP."""
 
     exit_ip: str
     port: int
@@ -55,10 +56,10 @@ class Proxy:
 
     @property
     def curl_url(self) -> str:
-        """curl -x için 'user:pass@host:port'."""
+        """curl -x style 'user:pass@host:port'."""
         return f"{self.username}:{self.password}@{self.gateway}:{self.port}"
 
-    def __str__(self) -> str:  # asla şifre gösterme
+    def __str__(self) -> str:  # never show the password
         return f"{self.exit_ip} via {self.gateway}:{self.port} ({self.username})"
 
     def __repr__(self) -> str:
@@ -67,7 +68,7 @@ class Proxy:
 
 @dataclass
 class ProxyPool:
-    """exit_ip -> Proxy eşlemesi. Bir IP'nin proxy'siyle çıkmak zorundadır."""
+    """exit_ip -> Proxy mapping. An IP must exit through its own proxy."""
 
     gateway: str
     proxies: dict[str, Proxy] = field(default_factory=dict)
@@ -86,7 +87,7 @@ class ProxyPool:
         return sorted(self.proxies, key=_ip_key)
 
     def missing(self, ips: list[str]) -> list[str]:
-        """Havuzda karşılığı olmayan IP'ler — bunlara istek atılmamalı."""
+        """IPs with no match in the pool — no request must be sent for these."""
         return [ip for ip in ips if ip not in self.proxies]
 
     def summary(self) -> str:
@@ -102,16 +103,16 @@ def _ip_key(ip: str) -> tuple[int, ...]:
 
 def load_pool(path: str | os.PathLike[str] = DEFAULT_CREDS,
               gateway: str | None = None) -> ProxyPool:
-    """TSV dosyasından proxy havuzu yükler.
+    """Loads a proxy pool from a TSV file.
 
-    `gateway` verilmezse dosyanın ilk satırındaki `# gateway: host`
-    yorumundan ya da `BLREMOVAL_GATEWAY` ortam değişkeninden okunur.
+    If `gateway` is not given, it is read from the `# gateway: host` comment on
+    the first line of the file, or from the `BLREMOVAL_GATEWAY` env variable.
     """
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(
-            f"proxy kimlik dosyası yok: {p}\n"
-            f"Oluşturmak için: python -m blremoval init-creds --from <tablo>")
+            f"proxy credentials file not found: {p}\n"
+            f"to create it: python -m blremoval init-creds --from <table>")
 
     found: dict[str, Proxy] = {}
     gw_from_file = ""
@@ -140,8 +141,8 @@ def load_pool(path: str | os.PathLike[str] = DEFAULT_CREDS,
     gw = gateway or gw_from_file or os.environ.get("BLREMOVAL_GATEWAY", "")
     if not gw:
         raise ValueError(
-            "proxy gateway adresi bilinmiyor. TSV dosyasına "
-            "'# gateway: ornek-proxy-host' ekle veya --gateway kullan.")
+            "proxy gateway address unknown. Add "
+            "'# gateway: example-proxy-host' to the TSV file or use --gateway.")
     for pr in found.values():
         pr.gateway = gw
 
@@ -156,9 +157,9 @@ def _looks_like_ip(value: str) -> bool:
 
 
 def read_ips(path: str | os.PathLike[str]) -> list[str]:
-    """IP listesi okur: düz txt (satır başına IP) veya CSV ('ip' sütunu).
+    """Reads an IP list: plain txt (one IP per line) or CSV ('ip' column).
 
-    Yorum satırları ve boş satırlar yok sayılır.
+    Comment lines and blank lines are ignored.
     """
     p = Path(path)
     raw = [l.strip() for l in open(p, encoding="utf-8") if l.strip()]

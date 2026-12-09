@@ -1,31 +1,33 @@
-# Güvenlik Politikası
+# Security Policy
 
-## Hassas veri kapsamı
+[English](SECURITY.md) · [Türkçe](SECURITY-tr.md)
 
-Bu depoda **bulunmaması gereken** bilgiler:
+## Sensitive data scope
 
-| Veri | Nerede tutulur | Neden |
+Information that must **never** be in this repository:
+
+| Data | Where it lives | Why |
 |---|---|---|
-| Proxy kullanıcı adı / şifresi | `data/proxy-creds.tsv` (**gitignore'da**, mod `600`) | Erişim kimliği |
-| Müşteri IP listeleri | `data/*.txt`, `data/*.csv` (gitignore'da) | Müşteri gizliliği |
-| Çalıştırma logları | `data/logs/` (gitignore'da) | IP + kullanıcı adı içerir |
-| API anahtarları | ortam değişkeni veya işletim sistemi anahtar deposu | — |
+| Proxy username / password | `data/proxy-creds.tsv` (**gitignored**, mode `600`) | Access credentials |
+| Customer IP lists | `data/*.txt`, `data/*.csv` (gitignored) | Customer privacy |
+| Run logs | `data/logs/` (gitignored) | Contains IPs + usernames |
+| API keys | environment variable or OS keychain | — |
 
-Paylaşılan örnek dosyalar **her zaman RFC 5737 dokümantasyon aralığına**
-(`203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`) ve uydurma
-kullanıcı adlarına dönüştürülür.
+Shared example files are **always** converted to the RFC 5737 documentation
+ranges (`203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`) and fictional
+usernames.
 
-## Commit öncesi kontrol
+## Pre-commit check
 
 ```bash
-# Bu komut çıktı verirse DUR — şifre/IP sızıntısı var
+# If this command prints anything, STOP — there is a password/IP leak
 git diff --cached | grep -inE "password|passwd|secret|:..*@.*:[0-9]{4,5}"
 
-# İzlenmesi gerekenler gerçekten izleniyor mu?
+# Are the files that should be tracked actually tracked?
 git ls-files data/
 ```
 
-Beklenen `git ls-files data/` çıktısı **yalnızca** şunlardır:
+The expected `git ls-files data/` output is **only**:
 
 ```
 data/ips.example.txt
@@ -33,35 +35,41 @@ data/notes.example.txt
 data/proxy-creds.example.tsv
 ```
 
-Başka bir dosya listeleniyorsa commit'i iptal et.
+If any other file is listed, cancel the commit.
 
-## Yanlışlıkla commit edersen
+## If you commit by accident
 
-`git rm --cached <dosya>` **yetmez** — dosya geçmişte kalır ve push
-edildiyse herkes erişebilir.
+`git rm --cached <file>` is **not enough** — the file stays in history, and if
+it was pushed, everyone can access it.
 
 ```bash
-# 1) Şifreleri hemen değiştir (en kritik adım)
-# 2) Geçmişi temizle
+# 1) Rotate the passwords immediately (the most critical step)
+# 2) Rewrite history
 git filter-repo --invert-paths --path data/proxy-creds.tsv --force
-# 3) Zorunlu push (güçlü itme sonrası herkes yeniden klonlamalı)
+# 3) Force push (everyone must re-clone after a force push)
 git push --force --all origin
 git push --force --tags origin
 ```
 
-Depo bir kez public olduysa o kimlik bilgilerini **geçersiz say.**
+Once a repository has been public, treat those credentials as **revoked**.
 
-## Kod tarafı güvenlik özellikleri
+## Security features in the code
 
-- **Kimlik bilgileri kaynak koda gömülmez**; tek kaynak TSV dosyasıdır.
-- **`Proxy.__str__` şifreyi gizler** — loglara yanlışlıkla basılamaz.
-- **Çıkış IP doğrulama zorunludur**; eşleşmeyen IP'ye istek gitmez, bu
-  yüzden hatalı bir havuz üçüncü taraf IP'leri etkilemez.
-- **Varsayılan dry-run**; `--go` olmadan kaldırma isteği gönderilmez.
-- **İstek limitleri** adaptör içinde sert sınırlıdır (ör. s5h: IP başına 1).
+- **Credentials are never embedded in source code**; the TSV file is the only
+  source.
+- **`Proxy.__str__` hides the password** — it cannot be printed to logs by
+  accident.
+- **Exit IP verification is mandatory**; no request is sent for a non-matching
+  IP, so a broken pool cannot affect third-party IPs.
+- **Dry-run by default**; no removal request is sent without `--go`.
+- **Request limits are hard-coded inside the adapter** (e.g. s5h: 1 request per
+  IP).
 
-## Raporlama
+## Reporting a vulnerability
 
-Güvenlik açığı bulduysan public issue açma; depo sahiplerine **GitHub
-özel güvenlik tavsiyesi (Private vulnerability reporting)** üzerinden
-ulaş: *Security → Report a vulnerability*.
+Do not open a public issue if you found a vulnerability. Reach the repository
+owners via **GitHub private vulnerability reporting**:
+*Security → Report a vulnerability*.
+
+You can also write to **[info@ipv4center.com](mailto:info@ipv4center.com)** —
+please use English; a Turkish report is fine too.

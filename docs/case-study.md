@@ -1,149 +1,152 @@
-# Vaka Çalışması — 256 IP'lik Bir /24 Bloğunun Temizliği
+# Case Study — Cleaning a 256-IP /24 Block
 
-> Tüm IP'ler, AS numaraları, alan adları ve kişi bilgileri **anonymize
-> edilmiştir.** IP adresleri RFC 5737 dokümantasyon aralığına
-> (`203.0.113.0/24`) değiştirilmiştir. Süreç ve sayılar gerçektir.
+[English](case-study.md) · [Türkçe](case-study-tr.md)
 
-## Başlangıç durumu
+> All IPs, AS numbers, domain names and personal details are **anonymized.**
+> IP addresses were replaced with the RFC 5737 documentation range
+> (`203.0.113.0/24`). The process and the numbers are real.
 
-Bir proxy hizmet bloğu: **256 IP** (`203.0.113.0/24`).
+## Starting situation
 
-Tarama sonucu:
+A proxy service block: **256 IPs** (`203.0.113.0/24`).
 
-| Sağlayıcı | Listeli | Sebep |
+Scan result:
+
+| Provider | Listed | Reason |
 |---|---|---|
-| `all.s5h.net` | **68** | spam kaynağı (`127.0.0.2`) |
+| `all.s5h.net` | **68** | spam source (`127.0.0.2`) |
 | `dnsbl.dronebl.org` | **26** | open HTTP proxy (15) · brute force (10) · botnet crawler (3) |
-| Toplam benzersiz IP | **75** | 19 IP her iki listede |
+| Total unique IPs | **75** | 19 IPs on both lists |
 
-Kök neden: alt ağ daha önce **başka bir operatöre kiralanmıştı.** Kiralama
-sona ermiş, blok devralınmış ama listeler **önceki kullanıcıdan miras**
-kalmıştı. DroneBL kayıtlarının yorumlarında eski hizmetin portları
-doğrudan yazıyordu:
+Root cause: the subnet had previously been **leased to another operator.** The
+lease ended, the block was taken over, but the lists were **inherited from the
+previous user.** The comments on the DroneBL records named the old service's
+ports directly:
 
 ```
 203.0.113.73  →  "Open HTTP proxy exit IP. Entry at 203.0.113.73:8080"
 203.0.113.76  →  "Open HTTP proxy. Endpoint 203.0.113.76:8080"
 ```
 
-Ayrıca 75 IP'nin **hiçbirinde rDNS (PTR) kaydı yoktu** — her iki listede de
-olumsuz sinyal.
+Also, **none** of the 75 IPs had an rDNS (PTR) record — a negative signal on
+both lists.
 
-## Kritik ders: önce sorunu kapat, sonra delist et
+## The critical lesson: close the problem first, delist second
 
-DroneBL'nin kendi politikası: *"if the abuse is still detectable, the
-listing returns after any delisting."*
+DroneBL's own policy: *"if the abuse is still detectable, the listing returns
+after any delisting."*
 
-Yani delist'i **önce** yapmak işi boşa harcamak olurdu. Sıra:
+So delisting **first** would have wasted the work. The order:
 
 ```
-1. 8080'deki auth'suz HTTP proxy'yi kapat / auth zorunlu kıl   ← HER ŞEYDEN ÖNCE
-2. rDNS (PTR) kayıtlarını ekle
-3. 24-48 saat temiz trafik tut
-4. s5h delist        ← proxy düzeltmesinden bağımsız, hemen yapılabilir
-5. DroneBL delist    ← mutlaka proxy düzeltmesinden sonra
+1. Close the unauthenticated HTTP proxy on 8080 / require auth   ← BEFORE EVERYTHING
+2. Add rDNS (PTR) records
+3. Keep 24-48 hours of clean traffic
+4. s5h delist        ← independent of the proxy fix, can be done immediately
+5. DroneBL delist    ← strictly after the proxy fix
 ```
 
-s5h spam-trap tabanlıdır, proxy tespitine dayanmaz; bu yüzden 4. adım 1'den
-bağımsız. DroneBL ise doğrudan proxy davranışını raporluyor.
+s5h is spam-trap based and doesn't rely on proxy detection, so step 4 is
+independent of step 1. DroneBL reports proxy behaviour directly.
 
-## Proxy havuzu
+## The proxy pool
 
-Her IP için **ayrı çıkış IP'si** veren, kimlik doğrulamalı HTTP CONNECT
-proxy havuzu kullanıldı: 75 IP → 75 proxy kimliği, tek gateway.
+An authenticated HTTP CONNECT proxy pool giving a **separate exit IP per
+address** was used: 75 IPs → 75 proxy identities, one gateway.
 
 ```bash
-python -m blremoval init-creds --from panel-tablosu.tsv --gateway <gateway>
+python -m blremoval init-creds --from panel-table.tsv --gateway <gateway>
 python -m blremoval verify --all --out data/ips.txt
 ```
 
-`verify` çıktısı havuzun **mükemmel olmadığını** gösterdi:
+The `verify` output showed the pool was **not perfect**:
 
 ```
-[1/75] 203.0.113.3    TUTMUYOR  gorunen: timeout/ulasilamadi
+[1/75] 203.0.113.3    MISMATCH  seen: timeout/unreachable
 [2/75] 203.0.113.4    OK
 ...
-=== OZET ===  dogru=74  bozuk=1
+=== SUMMARY ===  good=74  broken=1
 ```
 
-Bir port tamamen ölüydü. Doğrulama olmasaydı o IP'ye istek sessizce
-gitmeyecek ve "başarılı" loglanacaktı. **Bu, çıkış IP doğrulama kapısının
-var olma sebebi.**
+One port was entirely dead. Without verification, no request would ever have
+reached that IP and it would have been logged as "successful." **This is exactly
+why the exit IP verification gate exists.**
 
-## s5h — 68 IP, ~20 dakika, anında
+## s5h — 68 IPs, ~20 minutes, instant
 
 ```bash
 python -m blremoval delist --provider s5h --ips data/s5h.txt --go --sleep 15
 python -m blremoval recheck --provider s5h --ips data/s5h.txt
 ```
 
-Her IP için: çıkış IP doğrula → **tek** HTTP isteği → bitti. Etki anında
-(zone TTL'i 5 sn). Operatör günde 3+ isteği yeniden bloklanma sebebi
-saydığı için tekrar deneme yok.
+Per IP: verify exit IP → **one** HTTP request → done. The effect is instant
+(zone TTL is 5s). No retries, because the operator counts 3+ requests per day as
+a reason to re-list.
 
-Sonuç: **68/68 temiz.**
+Result: **68/68 clean.**
 
-## DroneBL — 26 IP / 27 kayıt, 3 tuzağı aşmak
+## DroneBL — 26 IPs / 27 records, getting past 3 traps
 
-### Deneme 1 — curl ile form POST (BAŞARISIZ)
+### Attempt 1 — form POST with curl (FAILED)
 
-28 kaydın **28'i de** reddedildi:
+**All 28** of the 28 records were rejected:
 
 ```
 Nice try, but thats not the way we roll nowadays. (REF)
 ```
 
-İki sebep:
-1. `Referer` başlığı yoktu
-2. reCAPTCHA token'ı yoktu (tarayıcıdan çalınan token'ı curl ile göndermek
-   de işe yaramıyor — Google token'ı üreten tarayıcı ile gelen IP'yi
-   eşleştiriyor)
+Two reasons:
+1. There was no `Referer` header
+2. There was no reCAPTCHA token (sending a token stolen from the browser via
+   curl doesn't work either — Google matches the browser that minted the token
+   against the originating IP)
 
-### Deneme 2 — gerçek Chrome (BAŞARILI)
+### Attempt 2 — real Chrome (SUCCESS)
 
-İki kritik düzeltme:
+Two critical fixes:
 
-**1. Linke tıklamak, navigate etmemek.** `Page.navigate` referer taşımaz;
-lookup sayfasındaki gerçek `request removal` linkine fareyle tıklamak
-Chrome'un doğal referer göndermesini sağlar.
+**1. Click the link, don't navigate.** `Page.navigate` carries no referer;
+clicking the real `request removal` link on the lookup page with the mouse makes
+Chrome send a natural referer.
 
-**2. Formu gerçekten tarayıcıda doldurmak.** reCAPTCHA v2 checkbox'una
-insan hareketi taklidiyle tıklamak.
+**2. Actually fill the form in the browser.** Click the reCAPTCHA v2 checkbox
+with simulated human movement.
 
-Sonuç beklenenden kolaydı: **27 denemenin 27'sinde de görsel meydan okuma
-çıkmadı**, checkbox tek tıkla geçti. Kaliteli proxy havuzu, Google'ın güven
-eşiğinin üzerindeydi.
+The result was easier than expected: **no visual challenge in any of the 27
+attempts**, the checkbox passed with a single click. The quality proxy pool was
+above Google's trust threshold.
 
 ```
 [3/26] 203.0.113.73
-  cikis IP dogrulandi: 203.0.113.73
-  1 kayit: 10196236
-    form dolduruldu (notes 263 karakter)
-    captcha tiklaniyor (51,738) deneme 2
-    token alindi (2404 karakter)
-    >>> GONDERILDI
+  exit IP verified: 203.0.113.73
+  1 record: 10196236
+  form filled (notes 263 characters)
+  clicking captcha (51,738) attempt 2
+  token received (2404 characters)
+  >>> SUBMITTED
 ```
 
-### Doğru sonuç okuma
+### Reading the result correctly
 
-İlk bakışta "0 kayıt bulundu" satırı hata gibi görünüyor ama **başarı**
-anlamına geliyordu: talep alınınca link `pending removal` oluyor ve
-tıkanamıyor hale geliyor. Kayıt fiilen kalkınca `listing not active` oluyor.
+At first glance a "0 records found" line looks like an error, but it **meant
+success**: once a request is accepted, the link becomes `pending removal` and
+can no longer be clicked. When the record is actually gone it becomes
+`listing not active`.
 
-İki doğrulama katmanı birlikte okundu:
+Both verification layers were read together:
 
-| Katman | Komut | Sonuç |
+| Layer | Command | Result |
 |---|---|---|
-| Sağlayıcının arayüzü | `check_state()` | 15 IP `not active`, 13 IP `pending` |
-| Canlı DNS | `recheck` | Onay geldikçe düşüyor |
+| Provider's UI | `check_state()` | 15 IPs `not active`, 13 IPs `pending` |
+| Live DNS | `recheck` | drops as approvals arrive |
 
-**Bekleyen kayıt: 0.**
+**Records still waiting: 0.**
 
-## Talep metni
+## The request text
 
-İlk denemede uzun (2700 karakter) bir beyan metni kullanıldı. Sonra kısa
-metne geçildi (263 karakter) ve **ikisi de kabul edildi.** Gönüllüler için
-belirleyici olan uzunluk değil: kimsin, sebep ne, neyi düzelttin.
+The first attempt used a long (2700 character) statement. Then a short text was
+used (263 characters) and **both were accepted.** What matters to volunteers
+isn't length: who you are, what the cause was, what you fixed.
 
 ```
 Hi,
@@ -153,30 +156,37 @@ terminated and the subnet is now announced under a different AS, so we
 would like to remove all previous blacklist records.
 ```
 
-> Not: İlk iki kayıt uzun metinle gitmişti; geri alınamaz. Metni
-> çalıştırmadan önce kesinleştirmek gerekiyor — `--go` öncesi tek IP ile
-> prova bunu engellerdi.
+> Note: the first two records had gone out with the long text; that can't be
+> undone. Finalising the text before running it is required — rehearsing with a
+> single IP before `--go` would have prevented this.
 
-## Çıkarılan dersler
+## Lessons learned
 
-1. **Çıkış IP doğrulaması opsiyonel değil.** Ölü/kaymış proxy, sessiz
-   yanlış sonuç üretir.
-2. **`Referer` taşımayan gezinme, referer isteyen formu açamaz.** Parantez
-   içindeki hata kodu (REF/SES) doğrudan sebebi söyler — oku.
-3. **reCAPTCHA, kaliteli proxy ile tek tıklık; ucuz proxy ile savaş.**
-4. **"Kayıt bulunamadı" her zaman hata değildir**; çoğu zaman önceki talebin
-   kabul edildiğinin kanıtıdır. Sağlayıcının durum arayüzü ile ayır.
-5. **Delist kalıcı değil.** İhlal devam ederse kayıt geri gelir. Önce
-   auth'lu proxy, sonra delist.
-6. **Dry-run varsayılan olmalı.** Geri alınamayan 250 talep, bir selector
-   hatasına ucuza satılmaz.
+1. **Exit IP verification is not optional.** A dead/shifted proxy silently
+   produces a wrong result.
+2. **Navigation that carries no `Referer` cannot open a form that wants one.**
+   The error code in parentheses (REF/SES) states the reason directly — read it.
+3. **reCAPTCHA is one click with a quality proxy; a war with a cheap proxy.**
+4. **"No records found" isn't always an error**; most of the time it's proof
+   your earlier request was accepted. Separate the cases with the provider's
+   state UI.
+5. **Delisting isn't permanent.** If the abuse continues, the record comes back.
+   Authenticated proxies first, delist second.
+6. **Dry-run must be the default.** 250 irreversible requests shouldn't be
+   gambled away on a selector bug.
 
-## Sonraki izleme
+## Ongoing monitoring
 
 ```bash
-# gönüllü onayı geldikçe DNS kayıtları düşer
+# DNS records drop as volunteer approvals arrive
 python -m blremoval recheck --ips data/ips.txt --watch 3600
 ```
 
-1 hafta sonra hâlâ `pending` kalan olursa operatörün gönüllü ekibine kibar,
-İngilizce bir takip mesajı. Kaba veya tekrarlı mesajlar yanıtsız bırakılıyor.
+If anything is still `pending` after a week, a polite English follow-up message
+to the operator's volunteer team. Rude or repeated messages are left unanswered.
+
+---
+
+*Built and run by [IPv4Center](https://ipv4center.com/). Need this done for your
+ranges? [IP Blacklist Monitoring](https://ipv4center.com/ip-blacklist-monitoring)
+· free lookup: [IPv4 Blacklist Check](https://ipv4center.com/ip-blacklist-check).*

@@ -1,56 +1,66 @@
-# Katkı Rehberi
+# Contributing
 
-Katkılar bekleniyor. Yeni bir DNSBL adaptörü eklemek en değerli katkı —
-tek dosya, CLI'a dokunmuyorsun.
+[English](CONTRIBUTING.md) · [Türkçe](CONTRIBUTING-tr.md)
 
-## En hızlı katkı: yeni sağlayıcı
+Contributions are welcome. Adding a new DNSBL adapter is the most valuable
+contribution — one file, no changes to the CLI.
 
-1. Sağlayıcının kaldırma akışını **elle** incele (geliştirici araçları →
-   Network). Hangi alanlar POST ediliyor? Captcha var mı? Referer istiyor mu?
-2. [`docs/adding-a-provider.md`](docs/adding-a-provider.md) rehberini izle.
-3. Adaptörü yaz, `REGISTRY`'ye ekle.
-4. **Test sırasını atlama:** `scan` → dry-run → tek IP ile `--go` → toplu.
-5. Bulduğun tuzağı hem adaptörün docstring'ine hem
-   [`docs/provider-notes.md`](docs/provider-notes.md) satırına yaz.
+## The fastest contribution: a new provider
 
-## Kurulum
+1. Inspect the provider's removal flow **by hand** (developer tools →
+   Network). Which fields are POSTed? Is there a captcha? Does it require a
+   Referer?
+2. Follow [`docs/adding-a-provider.md`](docs/adding-a-provider.md).
+3. Write the adapter, add it to `REGISTRY`.
+4. **Do not skip the test order:** `scan` → dry-run → `--go` on a single IP →
+   bulk.
+5. Document any trap you find in both the adapter's docstring and a line in
+   [`docs/provider-notes.md`](docs/provider-notes.md).
+
+## Setup
 
 ```bash
 git clone https://github.com/ipv4-center/blacklist-removal.git
 cd blacklist-removal
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp data/proxy-creds.example.tsv data/proxy-creds.tsv   # doldur (gitignore'da)
+cp data/proxy-creds.example.tsv data/proxy-creds.tsv   # fill in (gitignored)
 ```
 
-Bağımlılık yok sayılır: `pip install -e .` kurarsan `blremoval` komutu da
-gelir.
+The dependency is optional: `pip install -e .` also installs a `blremoval`
+command.
 
-## Kurallar
+## Documentation language
 
-- **Şifre ve gerçek müşteri IP'si commit etme.**
-  [`SECURITY.md`](SECURITY.md) içindeki commit öncesi kontrolü çalıştır.
-  Örnek veride RFC 5737 aralığını kullan (`203.0.113.0/24`,
-  `198.51.100.0/24`, `192.0.2.0/24`).
-- **`--go` olmadan test et.** Yeni bir adaptör `self.dry_run` bayrağına
-  saygı duymak zorundadır; aksi hâlde prova modu gerçek istek gönderir.
-- **Çıkış IP doğrulamasını baypas eden kod ekleme.** Bu kapı, hatalı bir
-  proxy havuzunun üçüncü taraf IP'lerini koruyan tek şey.
-- **Sağlayıcıya nazik ol.** Gönüllüler talep okuyor. IP başına istek
-  limitlerini adaptör içinde sert sınırla, hata durumunda körü körüne
-  tekrar deneme.
-- **Bağımlılığı düşük tut.** Araç bilinçli olarak Selenium/Playwright
-  kullanmıyor; ham CDP yeter. Yeni bağımlılık ekleyeceksen PR'da gerekçelendir.
+English is the **default language** for everything in this repository. If you
+want to add or refresh a Turkish translation, edit the matching `-tr.md` file
+(for example `docs/how-it-works-tr.md`) and keep the English file as the
+source of truth.
 
-## PR
+## Rules
 
-Küçük PR'lar tercih edilir. Açıklamada şunları yaz:
+- **Never commit passwords or real customer IPs.** Run the pre-commit check in
+  [`SECURITY.md`](SECURITY.md). Use the RFC 5737 ranges for example data
+  (`203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`).
+- **Test without `--go`.** A new adapter must respect the `self.dry_run` flag;
+  otherwise rehearsal mode would send real requests.
+- **Never add code that bypasses exit IP verification.** That gate is the only
+  thing protecting third-party IPs from a broken proxy pool.
+- **Be polite to the provider.** Volunteers read the requests. Hard-code
+  per-IP request limits inside the adapter and don't blindly retry on errors.
+- **Keep dependencies low.** The tool deliberately avoids Selenium/Playwright;
+  raw CDP is enough. If you must add a dependency, justify it in the PR.
 
-- Hangi sağlayıcı / hangi davranış
-- Nasıl test edildi (komutlar dahil)
-- Yakalanan tuzak varsa ne olduğu
+## Pull requests
 
-## Soru mu var?
+Small PRs are preferred. In the description, include:
 
-Issue aç. Bir sağlayıcının akışı tersine mühendislikle zor olduysa, o
-bilgiyi dokümante etmek tek başına değerli bir PR.
+- Which provider / which behaviour
+- How it was tested (including the commands)
+- Any trap you caught, and what it was
+
+## Questions?
+
+Open an issue. If reverse-engineering a provider's flow was hard, documenting
+that knowledge is a valuable PR on its own. For anything that shouldn't be
+discussed publicly, write to **[info@ipv4center.com](mailto:info@ipv4center.com)**.

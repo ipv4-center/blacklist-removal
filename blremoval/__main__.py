@@ -1,6 +1,6 @@
-"""blremoval komut satırı.
+"""blremoval command line.
 
-  python -m blremoval init-creds --from proxyler.tsv --gateway 1.2.3.4
+  python -m blremoval init-creds --from proxies.tsv --gateway 1.2.3.4
   python -m blremoval verify --ip 203.0.113.10
   python -m blremoval scan  --ips data/ips.txt
   python -m blremoval delist --provider s5h --ips data/ips.txt
@@ -26,32 +26,33 @@ from .runner import RunOptions, run
 # ---------------------------------------------------------------- ortak
 def _add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--creds", default=str(DEFAULT_CREDS),
-                   help="proxy kimlik TSV dosyasi (vars: data/proxy-creds.tsv)")
+                   help="proxy credentials TSV file (default: data/proxy-creds.tsv)")
     p.add_argument("--gateway", default=None,
-                   help="proxy sunucusu (TSV içinde '# gateway:' ile de verilir)")
+                   help="proxy server (can also be given as '# gateway:' in the TSV)")
 
 
 def _pool(args) -> "object":
     pool = load_pool(args.creds, gateway=args.gateway)
     if not len(pool):
-        sys.exit("proxy havuzu bos — init-creds ile olustur")
+        sys.exit("proxy pool is empty — create it with init-creds")
     return pool
 
 
 # ---------------------------------------------------------------- init-creds
 def cmd_init_creds(a) -> None:
-    """Proxy sağlayıcı tablosundan kimlik dosyası üretir.
+    """Builds a credentials file from a proxy provider table.
 
-    Girdi: sekme veya boşluk ayrımlı; kolonlar esnek. Aranan alanlar:
-      çıkış IP (veya 'IP'), port, kullanıcı, şifre
-    Sağlayıcının "Proxy String" kolonu varsa (user:pass@gw:port) o da yeter.
+    Input: tab- or whitespace-separated; columns are flexible. Fields looked
+    for: exit IP (or 'IP'), port, username, password.
+    If the provider has a "Proxy String" column (user:pass@gw:port), that is
+    enough on its own.
     """
     rows = []
     gateway_hint = ""
     for raw in Path(a.source).read_text(encoding="utf-8").splitlines():
         line = raw.strip()
-        if not line or line.lower().startswith(("ip, port", "port\tçıkış",
-                                                "port\texit")):
+        if not line or line.lower().startswith(("ip, port", "port\tçıkış", "port\texit",
+                                                "port\tçıkış ip")):
             continue
         cols = line.split("\t") if "\t" in line else line.split()
         rec = _parse_proxy_row(cols)
@@ -62,17 +63,17 @@ def cmd_init_creds(a) -> None:
         rows.append((exit_ip, port, user, pw))
 
     if not rows:
-        sys.exit("hiç kayıt çıkarılamadı — girdi biçimini kontrol et")
+        sys.exit("no records could be extracted — check the input format")
 
     gateway = a.gateway or gateway_hint
     if not gateway:
-        sys.exit("gateway bulunamadı: --gateway ile ver")
+        sys.exit("gateway not found: provide it with --gateway")
 
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     seen = set()
     with open(out, "w", encoding="utf-8") as fh:
-        fh.write("# blremoval proxy kimlik dosyasi — HASSAS, paylasma!\n")
+        fh.write("# blremoval proxy credentials file — SENSITIVE, do not share!\n")
         fh.write(f"# gateway: {gateway}\n")
         fh.write("# exit_ip\tport\tusername\tpassword\n")
         for exit_ip, port, user, pw in rows:
@@ -82,18 +83,18 @@ def cmd_init_creds(a) -> None:
             fh.write(f"{exit_ip}\t{port}\t{user}\t{pw}\n")
     out.chmod(0o600)
 
-    print(f"{len(seen)} proxy kaydi yazildi -> {out} (chmod 600)")
+    print(f"{len(seen)} proxy records written -> {out} (chmod 600)")
     print(f"gateway: {gateway}")
-    print("\nSONRAKİ ADIM — çıkmış IP'lerin gerçekten eşleştiğini doğrula:")
+    print("\nNEXT STEP — verify the exit IPs really match:")
     print(f"  python -m blremoval verify --all")
-    print("\nBu dosyayı ASLA commit etme; .gitignore kapsıyor.")
+    print("\nNEVER commit this file; .gitignore covers it.")
 
 
 def _parse_proxy_row(cols: list[str]):
-    """Farklı sağlayıcı tablo biçimlerinden (ip, port, user, pass, gw) çıkarır."""
+    """Extracts (ip, port, user, pass, gw) from various provider table formats."""
     ip = port = user = pw = gw = ""
 
-    # 'user:pass@gateway:port' biçimindeki proxy string'i en güvenilir ipucu
+    # a 'user:pass@gateway:port' proxy string is the most reliable hint
     for c in cols:
         if "@" in c and ":" in c:
             try:
@@ -110,7 +111,7 @@ def _parse_proxy_row(cols: list[str]):
 
     ips = [c for c in cols if is_ip(c)]
     if ips:
-        # çıkış IP'si genelde gateway'den farklı olandır
+        # the exit IP is usually the one that differs from the gateway
         cand = [x for x in ips if x != gw]
         ip = cand[0] if cand else ips[0]
     if not port:
@@ -135,10 +136,10 @@ def _parse_proxy_row(cols: list[str]):
 
 # ---------------------------------------------------------------- verify
 def cmd_verify(a) -> None:
-    """Her proxy'nin gerçekten kendi IP'sinden çıkıp çıkmadığını doğrular.
+    """Verifies that each proxy really exits as its own IP.
 
-    Delist'ten ÖNCE çalıştırılması gereken komut bu. Yanlış eşleşme =
-    yanlış IP'ye istek atmak.
+    This is the command to run BEFORE delist. A wrong match = sending a
+    request to the wrong IP.
     """
     pool = _pool(a)
     ips = read_ips(a.ips) if a.ips else pool.ips()
@@ -149,35 +150,35 @@ def cmd_verify(a) -> None:
     if a.limit:
         ips = ips[: a.limit]
 
-    print(f"{len(ips)} proxy doğrulanıyor (gateway {pool.gateway}, "
-          f"{a.workers} paralel)\n")
+    print(f"verifying {len(ips)} proxies (gateway {pool.gateway}, "
+          f"{a.workers} parallel)\n")
 
     def one(ip: str):
         proxy = pool.get(ip)
         if not proxy:
-            return ip, False, "havuzda proxy yok"
+            return ip, False, "no proxy in pool"
         ok, seen = verify_exit(proxy, ip)
-        return ip, ok, ("OK" if ok else f"gorunen: {seen or '-'}")
+        return ip, ok, ("OK" if ok else f"seen: {seen or '-'}")
 
     good, bad = [], []
     with ThreadPoolExecutor(max_workers=a.workers) as ex:
         for n, (ip, ok, msg) in enumerate(ex.map(one, ips), 1):
-            print(f"[{n}/{len(ips)}] {ip:<16} {'OK' if ok else 'TUTMUYOR'}"
+            print(f"[{n}/{len(ips)}] {ip:<16} {'OK' if ok else 'MISMATCH'}"
                   f"{'' if ok else '  ' + msg}")
             (good if ok else bad).append(ip if ok else (ip, msg))
 
-    print(f"\n=== OZET ===  dogru={len(good)}  bozuk={len(bad)}")
+    print(f"\n=== SUMMARY ===  good={len(good)}  broken={len(bad)}")
     if bad:
-        print("Bozuk/eşleşmeyen kayıtlar delist sırasında ZORUNLU olarak atlanır.")
+        print("Broken/mismatched records are ALWAYS skipped during delist.")
         if a.out:
-            write_ips(a.out, good, "dogrulanmis proxy cikis IP'leri")
-            print(f"Doğru olanlar yazıldı: {a.out}")
+            write_ips(a.out, good, "verified proxy exit IPs")
+            print(f"Correct ones written: {a.out}")
         sys.exit(1)
 
 
 # ---------------------------------------------------------------- scan
 def cmd_scan(a) -> None:
-    """IP'leri DNSBL zone'larında sorgular (proxy GEREKTİRMEZ)."""
+    """Queries IPs against DNSBL zones (does NOT require a proxy)."""
     zones = providers.all_zones()
     if a.provider:
         zones = {k: v for k, v in zones.items() if k in a.provider}
@@ -192,9 +193,9 @@ def cmd_scan(a) -> None:
         if r["clean"]:
             continue
         detail = ", ".join(f"{k}={r['provider'][k]}" for k in r["listed"])
-        print(f"  LISTELI {r['ip']:<16} {detail}")
+        print(f"  LISTED {r['ip']:<16} {detail}")
 
-    print(f"\n=== OZET ===  listeli={len(listed)}  temiz={len(clean)}")
+    print(f"\n=== SUMMARY ===  listed={len(listed)}  clean={len(clean)}")
     if a.out:
         out = Path(a.out)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -203,11 +204,11 @@ def cmd_scan(a) -> None:
             w.writerow(["ip"] + list(zones))
             for r in rows:
                 w.writerow([r["ip"]] + [r["provider"].get(k) or "" for k in zones])
-        print(f"Yazildi: {out}")
+        print(f"Written: {out}")
     if a.listed_out and listed:
         write_ips(a.listed_out, [r["ip"] for r in listed],
-                  "taranan ve listeli bulunan IP'ler")
-        print(f"Listeli IP'ler: {a.listed_out}")
+                  "IPs scanned and found listed")
+        print(f"Listed IPs: {a.listed_out}")
 
 
 # ---------------------------------------------------------------- delist
@@ -221,8 +222,8 @@ def cmd_delist(a) -> None:
     pool = _pool(a)
     missing = pool.missing(ips)
     if missing:
-        print(f"UYARI: {len(missing)} IP'nin proxy'si havuzda yok, "
-              f"atlanacak: {', '.join(missing[:8])}"
+        print(f"WARNING: {len(missing)} IPs have no proxy in the pool, "
+              f"they will be skipped: {', '.join(missing[:8])}"
               f"{' ...' if len(missing) > 8 else ''}\n")
 
     run(provider, ips, pool, RunOptions(
@@ -231,12 +232,12 @@ def cmd_delist(a) -> None:
         allow_manual_captcha=not a.no_ask))
 
     if not a.go:
-        print("\nGerçek gönderim için --go ekle.")
+        print("\nAdd --go for a real submission.")
 
 
 # ---------------------------------------------------------------- recheck
 def cmd_recheck(a) -> None:
-    """Delist sonrası canlı DNS doğrulaması; isteğe bağlı sürekli izleme."""
+    """Live DNS verification after delist; optional continuous monitoring."""
     zones = providers.all_zones()
     if a.provider:
         zones = {k: v for k, v in zones.items() if k in a.provider}
@@ -245,8 +246,8 @@ def cmd_recheck(a) -> None:
     while True:
         rows = scan(ips, zones, workers=a.workers)
         still = [r for r in rows if not r["clean"]]
-        print(f"\n{time.strftime('%H:%M:%S')}  toplam={len(rows)}  "
-              f"listeli={len(still)}  temiz={len(rows) - len(still)}")
+        print(f"\n{time.strftime('%H:%M:%S')}  total={len(rows)}  "
+              f"listed={len(still)}  clean={len(rows) - len(still)}")
         for name in zones:
             hits = [r["ip"] for r in still if name in r["listed"]]
             if hits:
@@ -263,7 +264,7 @@ def cmd_recheck(a) -> None:
         if not a.watch:
             break
         if not still:
-            print("\nTum IP'ler temiz, izlemeyi birakiyorum.")
+            print("\nAll IPs are clean, stopping the watch.")
             break
         time.sleep(a.watch)
 
@@ -272,64 +273,64 @@ def cmd_recheck(a) -> None:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="blremoval",
-        description="DNSBL delist ve dogrulama araci (her IP kendi proxy'sinden)")
+        description="DNSBL delist and verification tool (each IP via its own proxy)")
     ap.add_argument("--version", action="version", version=f"blremoval {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("init-creds",
-                       help="proxy saglayici tablosundan kimlik dosyasi uret")
+                       help="build a credentials file from a proxy provider table")
     p.add_argument("--from", dest="source", required=True,
-                   help="saglayicidan kopyalanan tablo (TSV/txt)")
-    p.add_argument("--gateway", default=None, help="proxy sunucusu adresi")
+                   help="table copied from the provider (TSV/txt)")
+    p.add_argument("--gateway", default=None, help="proxy server address")
     p.add_argument("--out", default=str(DEFAULT_CREDS))
     p.set_defaults(func=cmd_init_creds)
 
     p = sub.add_parser("verify",
-                       help="her proxy'nin kendi IP'sinden ciktigini dogrula")
+                       help="verify each proxy exits as its own IP")
     _add_common(p)
     p.add_argument("--ips", default=None)
-    p.add_argument("--all", action="store_true", help="havuzdaki tum proxyler")
+    p.add_argument("--all", action="store_true", help="all proxies in the pool")
     p.add_argument("--only")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--workers", type=int, default=8,
-                   help="paralel dogrulama sayisi (vars: 8)")
-    p.add_argument("--out", default=None, help="dogrulananlari bu dosyaya yaz")
+                   help="parallel verification count (default: 8)")
+    p.add_argument("--out", default=None, help="write the verified ones to this file")
     p.set_defaults(func=cmd_verify)
 
-    p = sub.add_parser("scan", help="IP'leri DNSBL zone'larinda sorgula")
+    p = sub.add_parser("scan", help="query IPs against DNSBL zones")
     p.add_argument("--ips", default=str(DEFAULT_IPS))
     p.add_argument("--provider", action="append", choices=list(providers.REGISTRY))
     p.add_argument("--workers", type=int, default=20)
     p.add_argument("--out", default=None)
     p.add_argument("--listed-out", default=None,
-                   help="listeli bulunanlari bu dosyaya yaz (delist girdisi)")
+                   help="write the listed ones to this file (delist input)")
     p.set_defaults(func=cmd_scan)
 
-    p = sub.add_parser("delist", help="kaldirma talebi gonder")
+    p = sub.add_parser("delist", help="send a removal request")
     _add_common(p)
     p.add_argument("--provider", required=True,
                    choices=list(providers.REGISTRY))
     p.add_argument("--ips", default=str(DEFAULT_IPS))
     p.add_argument("--notes", default=str(DEFAULT_NOTES),
-                   help="form aciklama metni dosyasi")
-    p.add_argument("--name", default="", help="basvuran adi (form)")
-    p.add_argument("--email", default="", help="basvuran e-posta (form)")
+                   help="form description text file")
+    p.add_argument("--name", default="", help="submitter name (form)")
+    p.add_argument("--email", default="", help="submitter email (form)")
     p.add_argument("--go", action="store_true",
-                   help=">>> GERCEK GONDERIM (varsayilan: dry-run) <<<")
+                   help=">>> REAL SUBMISSION (default: dry-run) <<<")
     p.add_argument("--sleep", type=float, default=6.0)
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--skip", type=int, default=0)
     p.add_argument("--only")
     p.add_argument("--no-ask", action="store_true",
-                   help="captcha otomatik gecmezse IP'yi atla")
+                   help="skip the IP if the captcha isn't passed automatically")
     p.add_argument("--chrome-bin", default=None)
     p.add_argument("--log", default=None)
     p.set_defaults(func=cmd_delist)
 
-    p = sub.add_parser("recheck", help="delist sonrasi canli DNS kontrolu")
+    p = sub.add_parser("recheck", help="live DNS check after delist")
     p.add_argument("--ips", default=str(DEFAULT_IPS))
     p.add_argument("--provider", action="append", choices=list(providers.REGISTRY))
-    p.add_argument("--watch", type=int, default=0, help="N sn'de bir tekrarla")
+    p.add_argument("--watch", type=int, default=0, help="repeat every N seconds")
     p.add_argument("--out", default=None)
     p.set_defaults(func=cmd_recheck)
 

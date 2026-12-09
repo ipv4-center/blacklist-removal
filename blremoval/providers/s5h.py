@@ -1,14 +1,14 @@
-"""s5h.net (all.s5h.net) — self-service delist adaptörü.
+"""s5h.net (all.s5h.net) — self-service delist adapter.
 
-Mekanizma: operatör, kaldırma talebinin **listelenmiş IP'nin kendisinden**
-gelmesini ister ve o zaman tek bir HTTP isteğiyle IP'yi **anında** siler.
+Mechanism: the operator wants the removal request to come **from the listed
+IP itself**, and then deletes the IP with a single HTTP request **instantly**.
 
-  GET http://www.usenix.org.uk/content/rblremove     <- listelenmiş IP'den
+  GET http://www.usenix.org.uk/content/rblremove     <- from the listed IP
 
-Bu, proxy havuzu ile mükemmel uyuyor: her IP kendi proxy'sinden çıkar.
+This fits the proxy pool perfectly: each IP exits through its own proxy.
 
-OPERATÖR UYARISI: günde 3'ten fazla istek yeniden bloklanma sebebi sayılıyor.
-Bu yüzden IP başına TAM 1 istek gönderilir, tekrar deneme yapılmaz.
+OPERATOR WARNING: more than 3 requests per day counts as a reason to re-list.
+That is why EXACTLY 1 request per IP is sent, with no retries.
 """
 from __future__ import annotations
 
@@ -29,24 +29,24 @@ class S5hProvider(Provider):
     requires_own_exit_ip = True
 
     def check_state(self, ip: str, proxy: Proxy) -> str:
-        """Zone'da hâlâ listeli mi? (DNS tabanlı, hızlı ve kesin.)"""
+        """Is it still listed in the zone? (DNS-based, fast and definitive.)"""
         from ..net import dnsbl_lookup
         code = dnsbl_lookup(ip, self.zone)
         return f"listed:{code}" if code else "clean"
 
     def delist_http(self, task: Task, proxy: Proxy) -> Result:
-        # 1) çıkış IP'sini operatörün kendi sayfasıyla doğrula
+        # 1) verify the exit IP with the operator's own page
         head = _curl(proxy, VERIFY_URL, headers=True)
         seen = _exit_ip(head)
         if seen != task.ip:
             return Result(task, False, "verify", f"exit ip: {seen}", str(proxy))
 
-        # DRY-RUN: çıkış IP doğrulandı, delist isteği GÖNDERİLMEDİ
+        # DRY-RUN: exit IP verified, delist request NOT SENT
         if self.dry_run:
             return Result(task, True, "dry-run",
-                          "exit ip dogru, delist gonderilmedi", str(proxy))
+                          "exit ip correct, delist not sent", str(proxy))
 
-        # 2) tek istek = delist (tekrar deneme YOK)
+        # 2) single request = delist (NO retries)
         out = _curl(proxy, DELIST_URL, headers=True)
         http = _status(out)
         ok = http.startswith("2")

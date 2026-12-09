@@ -1,142 +1,163 @@
-# blremoval — DNSBL Delist & Doğrulama Aracı
+# blremoval — DNSBL Delist & Verification Tool
 
-Bir IP bloğunun **blacklist (DNSBL) kayıtlarını otomatik kaldıran** ve
-kaldırma sonrası **canlı DNS doğrulaması** yapan komut satırı aracı.
+[English](README.md) · [Türkçe](README-tr.md)
 
-Farkı şu: **her IP, kendi proxy'sinden çıkarak temsil edilir.**
+**Maintained by [IPv4Center](https://ipv4center.com/)** — the IPv4 blacklist
+removal tooling built by the team behind the
+[IPv4 Center](https://ipv4center.com/) platform.
 
-Birçok delist mekanizması "talep, listelenmiş IP'nin kendisinden gelsin"
-şartı koşar. Bazıları da (reCAPTCHA'lı formlar) token'ın geldiği IP'yi
-kontrol eder. Yani 250 IP'lik bir bloğu temizlemek için 250 ayrı çıkış
-IP'sine ve bunu **karıştırmayan** bir otomasyona ihtiyacın var. Bu araç o
-iş için yazıldı.
+An open-source command-line tool that **automatically removes blacklist
+(DNSBL) records** for an IP block and runs a **live DNS verification** after
+each removal.
+
+What makes it different: **every IP is represented through its own proxy.**
+
+Many delist mechanisms require that "the request comes from the listed IP
+itself." Others (reCAPTCHA-protected forms) check the IP the token was issued
+to. So cleaning a 250-IP block means you need 250 distinct exit IPs and an
+automation that **never mixes them up**. This tool was written for exactly
+that job.
 
 ```
-IP listesi ──> proxy havuzu ──> çıkış IP doğrulama ──> delist ──> DNS doğrulama
- (scan)        (init-creds)        (verify / ZORUNLU)    (delist)     (recheck)
+IP list ──> proxy pool ──> exit IP verification ──> delist ──> DNS verify
+ (scan)      (init-creds)      (verify / REQUIRED)    (delist)     (recheck)
 ```
 
 ---
 
-## Özellikler
+## Prefer not to do it yourself?
+
+If you would rather not run the automation, IPv4Center offers this as a
+managed service and a free tool:
 
 | | |
 |---|---|
-| **Proxy havuzu zorunluluğu** | Her IP kendi proxy'sinden çıkar; eşleşmeyen IP **otomatik atlanır** |
-| **Çıkış IP doğrulama** | Delist'ten önce "bu proxy gerçekten bu IP'den mi çıkıyor?" kapısı |
-| **Tarayıcı otomasyonu** | reCAPTCHA v2 formları için gerçek Chrome + CDP (bağımlılıksız, ham protokol) |
-| **Manuel captcha devri** | Google meydan okuma açarsa tarayıcı öne gelir; çözdüğün an **otomatik devam eder** |
-| **Kuruluk testi** | Varsayılan mod **dry-run** — yanlışlıkla istek gönderemezsin |
-| **İki delist modu** | HTTP (saniyeler, anında etki) ve tarayıcı (form + captcha) |
-| **Sağlayıcı takılabilirliği** | Yeni DNSBL eklemek = tek dosya, CLI'a dokunmazsın |
-| **Bağımlılık** | Tek paket: `websocket-client` |
+| **[IP Blacklist Monitoring](https://ipv4center.com/ip-blacklist-monitoring)** | Managed service — we watch your ranges and handle the removals for you. |
+| **[Free IPv4 Blacklist Check](https://ipv4center.com/ip-blacklist-check)** | Free online tool — check any IP against the major blacklists in seconds, no signup. |
+
+Questions? **[info@ipv4center.com](mailto:info@ipv4center.com)**
 
 ---
 
-## Kurulum
+## Features
+
+| | |
+|---|---|
+| **Proxy pool requirement** | Each IP exits through its own proxy; a non-matching IP is **skipped automatically** |
+| **Exit IP verification** | A gate before every delist: "does this proxy really exit as this IP?" |
+| **Browser automation** | Real Chrome + CDP for reCAPTCHA v2 forms (dependency-free, raw protocol) |
+| **Manual captcha handoff** | If Google shows a challenge, the browser comes to the front; the moment you solve it, it **continues automatically** |
+| **Dry-run by default** | The default mode **never sends** anything by accident |
+| **Two delist modes** | HTTP (seconds, instant effect) and browser (form + captcha) |
+| **Pluggable providers** | Adding a new DNSBL = one file, no CLI changes |
+| **Dependencies** | A single package: `websocket-client` |
+
+---
+
+## Installation
 
 ```bash
 git clone https://github.com/ipv4-center/blacklist-removal.git
-cd blremoval
+cd blacklist-removal
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Chrome gerekir (tarayıcı tabanlı sağlayıcılar için). macOS/Linux'ta
-otomatik bulunur; farklı bir yoldaysa:
+Chrome is required (for browser-based providers). It is found automatically on
+macOS/Linux; if it lives elsewhere:
 
 ```bash
-export BLREMOVAL_CHROME="/yol/Google Chrome"
+export BLREMOVAL_CHROME="/path/to/Google Chrome"
 ```
 
 ---
 
-## Hızlı başlangıç
+## Quick start
 
-### 1. Proxy listesini oluştur ⚠️ ZORUNLU ADIM
+### 1. Build the proxy list ⚠️ REQUIRED STEP
 
-Delist sisteminin **temeli proxy havuzudur.** Proxy olmadan hiçbir IP'yi
-kaldıramazsın — ve yanlış proxy, yanlış IP'yi temizlemeye çalışmak
-demektir.
+The proxy pool is the **foundation** of the whole delist system. Without
+proxies you cannot remove a single IP — and a wrong proxy means trying to
+clean the wrong IP.
 
-Proxy sağlayıcının panelinden kopyaladığın tabloyu doğrudan kullan:
+Use the table you copy from your proxy provider's dashboard directly:
 
 ```
-Port    Çıkış IP      Kullanıcı          Şifre          Proxy String
+Port    Exit IP       Username           Password       Proxy String
 14821   203.0.113.1   pool_user_a1b2c3   secret1111     pool_user_a1b2c3:secret1111@proxy.example.net:14821
 14822   203.0.113.2   pool_user_d4e5f6   secret2222     pool_user_d4e5f6:secret2222@proxy.example.net:14822
 ```
 
 ```bash
-python -m blremoval init-creds --from panel-tablosu.tsv \
+python -m blremoval init-creds --from provider-table.tsv \
                                --gateway proxy.example.net
-# -> data/proxy-creds.tsv  (chmod 600, .gitignore'da)
+# -> data/proxy-creds.tsv  (chmod 600, in .gitignore)
 ```
 
-Kolon adları ve sırası sağlayıcıdan sağlayıcıya değişir; `user:pass@gw:port`
-biçimindeki "Proxy String" kolonu varsa gerisi gerekmez. Elle doldurmak
-için: [`data/proxy-creds.example.tsv`](data/proxy-creds.example.tsv).
+Column names and their order vary between providers; if there is a
+"Proxy String" column in `user:pass@gw:port` form, the rest is unnecessary. To
+fill it in by hand: [`data/proxy-creds.example.tsv`](data/proxy-creds.example.tsv).
 
-> **Güvenlik:** `data/proxy-creds.tsv` kimlik içerir. Commit etme,
-> paylaşma, loglama. `.gitignore` kapsıyor; dosya modu `600` yapılır.
+> **Security:** `data/proxy-creds.tsv` contains credentials. Do not commit it,
+> share it, or log it. `.gitignore` covers it; the file mode is set to `600`.
 
-### 2. Proxy'leri doğrula
+### 2. Verify the proxies
 
-Havuzdaki her proxy'nin **gerçekten kendi IP'sinden** çıkıp çıkmadığını
-kontrol et. Ölü portlar ve kaymış eşleşmeler burada ortaya çıkar:
+Check whether every proxy in the pool **really exits as its own IP**. Dead
+ports and shifted mappings surface here:
 
 ```bash
 python -m blremoval verify --all
-python -m blremoval verify --all --out data/ips.txt   # sadece doğruları yaz
+python -m blremoval verify --all --out data/ips.txt   # write only the good ones
 ```
 
 ```
-[1/75] 203.0.113.1    TUTMUYOR  gorunen: timeout/ulasilamadi
+[1/75] 203.0.113.1    MISMATCH  seen: timeout/unreachable
 [2/75] 203.0.113.2    OK
 ```
 
-### 3. Listeli IP'leri bul (proxy gerekmez)
+### 3. Find listed IPs (no proxy needed)
 
 ```bash
-python -m blremoval scan --ips data/tum-ip-bloğu.txt \
+python -m blremoval scan --ips data/my-block.txt \
                          --listed-out data/ips.txt --out data/scan.csv
 ```
 
 ```
-LISTELI 203.0.113.115   s5h=127.0.0.2, dronebl=127.0.0.13
-=== OZET ===  listeli=75  temiz=181
+LISTED 203.0.113.115     s5h=127.0.0.2, dronebl=127.0.0.13
+=== SUMMARY ===  listed=75  clean=181
 ```
 
-### 4. Delist — önce prova, sonra gerçek
+### 4. Delist — rehearse first, then go live
 
 ```bash
-# PROVA: hiçbir şey gönderilmez, sadece yollar test edilir
+# REHEARSAL: nothing is sent, only the routes are tested
 python -m blremoval delist --provider s5h --ips data/ips.txt
 
-# GERÇEK
+# REAL
 python -m blremoval delist --provider s5h --ips data/ips.txt --go
 ```
 
-### 5. Doğrula
+### 5. Verify
 
 ```bash
 python -m blremoval recheck --ips data/ips.txt
-python -m blremoval recheck --ips data/ips.txt --watch 300   # 5 dk'da bir
+python -m blremoval recheck --ips data/ips.txt --watch 300   # every 5 min
 ```
 
 ---
 
-## Komutlar
+## Commands
 
-| Komut | Ne yapar | Proxy gerekir? |
+| Command | What it does | Proxy required? |
 |---|---|---|
-| `init-creds` | Sağlayıcı tablosundan kimlik dosyası üretir | — |
-| `verify` | Her proxy'nin kendi IP'sinden çıktığını doğrular | Evet |
-| `scan` | IP'leri DNSBL zone'larında sorgular | **Hayır** |
-| `delist` | Kaldırma talebi gönderir (varsayılan: dry-run) | Evet |
-| `recheck` | Delist sonrası canlı DNS kontrolü | **Hayır** |
+| `init-creds` | Builds the credentials file from a provider table | — |
+| `verify` | Confirms each proxy exits as its own IP | Yes |
+| `scan` | Queries IPs against DNSBL zones | **No** |
+| `delist` | Sends removal requests (default: dry-run) | Yes |
+| `recheck` | Live DNS check after delisting | **No** |
 
-Tüm komutlar için `--help`:
+`--help` for every command:
 
 ```bash
 python -m blremoval delist --help
@@ -144,88 +165,103 @@ python -m blremoval delist --help
 
 ---
 
-## Sağlayıcılar
+## Providers
 
-| Sağlayıcı | Zone | Mod | Etki süresi |
+| Provider | Zone | Mode | Effect time |
 |---|---|---|---|
-| `s5h` | `all.s5h.net` | HTTP (tarayıcısız) | **anında** |
-| `dronebl` | `dnsbl.dronebl.org` | Tarayıcı + reCAPTCHA | gönüllü onayı, ~1 gün–1 hafta |
+| `s5h` | `all.s5h.net` | HTTP (no browser) | **instant** |
+| `dronebl` | `dnsbl.dronebl.org` | Browser + reCAPTCHA | volunteer approval, ~1 day–1 week |
 
-Yeni bir liste eklemek tek dosya: [`docs/adding-a-provider.md`](docs/adding-a-provider.md)
+Adding a new list takes one file: [`docs/adding-a-provider.md`](docs/adding-a-provider.md)
 
 ---
 
-## Proxy havuzu neden bu kadar kritik?
+## Why is the proxy pool so critical?
 
-Bu, aracın kabul ettiği **tek ama değişmez kural**:
+This is the **single, non-negotiable rule** the tool enforces:
 
-> Bir IP'yi ancak **o IP'nin kendi proxy'sinden** çıkarak temsil edebilirsin.
+> You can only represent an IP by exiting **through that IP's own proxy.**
 
-Bunu ihlal etmenin iki kötü sonucu var:
+There are two bad outcomes from breaking it:
 
-1. **Yanlış IP'yi temizlemeye çalışırsın.** Operatörler bunu suistimal
-   sayar ve tüm havuzu bloklar.
-2. **Talep reddedilir.** s5h gibi self-service listeler talebin bizzat
-   listelenmiş IP'den gelmesini şart koşar; DroneBL gibi formlar
-   reCAPTCHA token'ının IP'sini hedefle karşılaştırır.
+1. **You try to clean the wrong IP.** Operators treat this as abuse and block
+   your entire pool.
+2. **The request is rejected.** Self-service lists like s5h require the request
+   to originate from the listed IP itself; forms like DroneBL's compare the
+   reCAPTCHA token's IP against the target.
 
-Araç bunu **kodla** garanti eder:
+The tool guarantees this **in code**:
 
 ```
-her IP için:
-  1. proxy havuzda var mı?          yoksa ATLA
-  2. proxy gerçekten o IP'den mi
-     çıkıyor? (harici uç noktayla)   değilse ATLA   ← atlanamaz bir kapı
-  3. sonra ve ancak sonra istek gönder
+for each IP:
+  1. is a proxy in the pool?           no -> SKIP
+  2. does the proxy really exit
+     as that IP? (external endpoint)   no -> SKIP   <- an unskippable gate
+  3. only then send the request
 ```
 
-Pratikte havuzun bir kısmı **ölü veya kaymış çıkar** (gerçek gözlem: 75
-proxy'lik bir havuzda portlardan biri tamamen ölüydü). `verify` komutu bu
-yüzden delist'ten önce çalıştırılmalıdır; `delist` de zaten aynı kontrolü
-kendi başına yapar.
+In practice part of your pool will be **dead or shifted** (real observation: in
+a 75-proxy pool, one port was entirely dead). That is why `verify` must run
+before delisting; `delist` performs the same check on its own anyway.
 
-**Proxy seçerken:**
-- IP başına **ayrı çıkış IP'si** veren bir havuz olmalı (paylaşımlı
-  rotasyonlu proxy'lerle çalışmaz).
-- HTTP CONNECT + `Proxy-Authorization` desteklemeli.
-- Kaliteli/temiz IP'ler captcha'yı tek tıkla geçmeni sağlar; ucuz
-  datacenter havuzları görsel meydan okuma üretir.
-
----
-
-## Güvenlik ilkeleri
-
-- **Kimlik bilgileri kaynak koda asla gömülmez.** Tek kaynak `data/proxy-creds.tsv` (`.gitignore`'da, `600`).
-- **Varsayılan dry-run.** `--go` olmayan hiçbir komut sağlayıcıya kaldırma isteği göndermez.
-- **IP başına istek limiti.** Bazı operatörler günde 3'ten fazla talebi yeniden bloklanma sebebi sayar; `s5h` adaptörü IP başına **tam 1** istek atar.
-- **Loglarda şifre yok.** Loglar yalnızca proxy kullanıcı adını yazar.
-- **Üçüncü tarafa veri sızmaz.** Çıkış IP doğrulama yalnızca IP bilgini geri yansıtan genel uç noktalara gider. Kendi `whatismyip` sunucunu [`blremoval/config.py`](blremoval/config.py) içinde tek satırla kendi uç noktanla değiştir.
+**Choosing a proxy pool:**
+- It must give a **separate exit IP per address** (shared/rotating proxies
+  won't work).
+- It must support HTTP CONNECT + `Proxy-Authorization`.
+- High-quality/clean IPs let you pass a captcha with one click; cheap
+  datacenter pools trigger visual challenges.
 
 ---
 
-## Dokümantasyon
+## Security principles
 
-| Belge | İçerik |
+- **Credentials are never embedded in source code.** The single source is `data/proxy-creds.tsv` (in `.gitignore`, mode `600`).
+- **Dry-run by default.** No command sends a removal request to a provider without `--go`.
+- **Per-IP request limits.** Some operators treat more than 3 requests per day as a reason to re-list; the `s5h` adapter sends **exactly 1** request per IP.
+- **No passwords in logs.** Logs only ever contain the proxy username.
+- **No data leaks to third parties.** Exit IP verification only talks to public endpoints that echo your IP back. Swap in your own `whatismyip` server with one line in [`blremoval/config.py`](blremoval/config.py).
+
+---
+
+## Documentation
+
+| Document | Contents |
 |---|---|
-| [docs/how-it-works.md](docs/how-it-works.md) | Delist mekanizmaları, proxy zorunluluğunun teknik gerekçesi, captcha davranışı |
-| [docs/provider-notes.md](docs/provider-notes.md) | Sağlayıcı bazında tuzaklar: referer kontrolü, `Nice try` kodları, kayıt durumları |
-| [docs/adding-a-provider.md](docs/adding-a-provider.md) | Yeni DNSBL adaptörü yazma rehberi |
-| [docs/troubleshooting.md](docs/troubleshooting.md) | Hata tabloları ve çözümleri |
-| [docs/case-study.md](docs/case-study.md) | 75 IP'lik bir /24 bloğunun gerçek temizlik süreci (anonymized) |
-| [SECURITY.md](SECURITY.md) | Hassas veri kapsamı, commit öncesi kontrol, sızıntı kurtarma |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Katkı kuralları, yeni sağlayıcı PR akışı |
+| [docs/how-it-works.md](docs/how-it-works.md) | Delist mechanisms, the technical reason proxies are mandatory, captcha behaviour |
+| [docs/provider-notes.md](docs/provider-notes.md) | Per-provider traps: referer checks, `Nice try` codes, record states |
+| [docs/adding-a-provider.md](docs/adding-a-provider.md) | Guide to writing a new DNSBL adapter |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | Error tables and fixes |
+| [docs/case-study.md](docs/case-study.md) | The real cleanup of a 75-IP /24 block (anonymized) |
+| [SECURITY.md](SECURITY.md) | Sensitive data scope, pre-commit checks, leak recovery |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution rules, new-provider PR flow |
+
+Turkish versions of every document live alongside them with a `-tr` suffix
+(e.g. [`README-tr.md`](README-tr.md), [`docs/how-it-works-tr.md`](docs/how-it-works-tr.md)).
 
 ---
 
-## Sorumluluk reddi
+## About IPv4Center
 
-Bu araç, **sahibi olduğun veya yönetme yetkin olduğu** IP blokları için
-kaldırma talebi gönderir. Talep metinleri operatörün insan gönüllüleri
-tarafından okunur. Yetkisiz IP'ler için talep göndermek, başkasının
-güvenlik kaydını silmeye çalışmaktır; bunu yapma.
+**blremoval** is developed by [IPv4Center](https://ipv4center.com/) — IPv4
+address trading, leasing and blacklist infrastructure.
+
+- **[IPv4 Blacklist Monitoring](https://ipv4center.com/ip-blacklist-monitoring)** — managed listing/delisting monitoring for your ranges
+- **[Free IPv4 Blacklist Check](https://ipv4center.com/ip-blacklist-check)** — instant multi-RBL lookup, free, no account
+- **[info@ipv4center.com](mailto:info@ipv4center.com)** — contact
 
 ---
 
-## Lisans
+## Disclaimer
+
+This tool sends removal requests only for IP blocks you **own or are
+authorised to manage.** Request texts are read by human volunteers at the
+operator. Sending requests for IPs you are not authorised to manage is an
+attempt to delete someone else's security record — don't.
+
+---
+
+## License
 
 [MIT](LICENSE)
+
+Copyright © [IPv4Center](https://ipv4center.com/)

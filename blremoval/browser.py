@@ -1,11 +1,12 @@
-"""Chrome sürücüsü: CDP istemcisi + proxy'li tarayıcı yaşam döngüsü.
+"""Chrome driver: CDP client + proxied browser lifecycle.
 
-Neden gerçek tarayıcı? Birçok delist formu reCAPTCHA v2 (checkbox) kullanıyor.
-Token'ı dışarıdan üretmek mümkün değil; Google, token'ı üreten tarayıcının
-ve geldiği IP'nin tutarlılığını kontrol ediyor. Bu yüzden formu gerçek bir
-Chrome'da, hedef IP'nin proxy'si üzerinden doldurup göndermek gerekiyor.
+Why a real browser? Many delist forms use reCAPTCHA v2 (checkbox). The token
+cannot be produced externally; Google checks the consistency of the browser
+that minted the token and the IP it comes from. So the form must be filled and
+submitted in a real Chrome, through the target IP's proxy.
 
-CDP ham ama bağımlılıksız: tek harici paket `websocket-client`.
+CDP is raw but dependency-free: the only external package is
+`websocket-client`.
 """
 from __future__ import annotations
 
@@ -32,9 +33,9 @@ CHROME_CANDIDATES = [
 
 
 def find_chrome(explicit: str | None = None) -> str:
-    """Chrome çalıştırılabilirini bulur.
+    """Finds the Chrome executable.
 
-    `BLREMOVAL_CHROME` ortam değişkeni her şeyi ezer.
+    The `BLREMOVAL_CHROME` environment variable overrides everything.
     """
     for cand in (explicit, os.environ.get("BLREMOVAL_CHROME")):
         if cand and os.path.exists(cand):
@@ -43,11 +44,11 @@ def find_chrome(explicit: str | None = None) -> str:
         if os.path.exists(cand):
             return cand
     raise FileNotFoundError(
-        "Chrome bulunamadı. Kur veya BLREMOVAL_CHROME ile yolunu göster.")
+        "Chrome not found. Install it or point BLREMOVAL_CHROME to its path.")
 
 
 class CDP:
-    """Minimal Chrome DevTools Protocol istemcisi (tek sekme)."""
+    """Minimal Chrome DevTools Protocol client (single tab)."""
 
     def __init__(self, port: int) -> None:
         self.port = port
@@ -61,7 +62,7 @@ class CDP:
         if url_match:
             pages = [p for p in pages if url_match in (p.get("url") or "")] or pages
         if not pages:
-            raise RuntimeError("CDP page target bulunamadı")
+            raise RuntimeError("CDP page target not found")
         self.ws = websocket.create_connection(
             pages[0]["webSocketDebuggerUrl"], timeout=30, suppress_origin=True)
         return pages[0]
@@ -81,7 +82,7 @@ class CDP:
                 continue
             if msg.get("id") == mid:
                 if "error" in msg:
-                    raise RuntimeError(msg["error"].get("message", "cdp hatasi"))
+                    raise RuntimeError(msg["error"].get("message", "cdp error"))
                 return msg.get("result", {})
         raise TimeoutError(method)
 
@@ -92,7 +93,7 @@ class CDP:
             except Exception:
                 pass
 
-    # -------------------------------------------------- yardımcılar
+    # -------------------------------------------------- helpers
     def evaljs(self, expression: str, await_promise: bool = False,
                timeout: float = 30):
         r = self.cmd("Runtime.evaluate", {
@@ -106,7 +107,7 @@ class CDP:
         return r.get("result", {}).get("value")
 
     def body_text(self) -> str:
-        """Sayfa metni; sayfa henüz boşken patlamaz."""
+        """Page text; doesn't blow up while the page is still empty."""
         return self.evaljs("document.body ? document.body.innerText : ''") or ""
 
     def goto(self, url: str, settle: float = 2.0) -> None:
@@ -131,7 +132,7 @@ class CDP:
                 "buttons": 1 if mtype == "mousePressed" else 0})
 
     def human_click(self, x: int, y: int) -> None:
-        """reCAPTCHA skoruna takılmamak için yaklaşma hareketi + tıklama."""
+        """Approach movement + click, to avoid tripping the reCAPTCHA score."""
         for dx, dy in ((-40, -25), (-18, -10), (0, 0)):
             self.mouse_move(x + dx, y + dy)
             time.sleep(0.06)
@@ -139,12 +140,12 @@ class CDP:
         time.sleep(0.08)
 
     def click_link(self, css_selector: str) -> bool:
-        """Verilen CSS seçicisine sahip ilk linki bulup gerçek tıklama yapar.
+        """Finds the first link with the given CSS selector and really clicks it.
 
-        KRİTİK: `Page.navigate` ile form adresine gitmek `Referer`
-        başlığını TAŞIMAZ. Birçok form (DroneBL dahil) referer kontrolü
-        edip reddeder. Gerçek linke tıklamak tarayıcının doğal referer
-        göndermesini sağlar — bunu kaybedersen formu hiç açamazsın.
+        CRITICAL: going to the form URL with `Page.navigate` does NOT carry a
+        `Referer` header. Many forms (DroneBL included) check the referer and
+        reject you. Clicking the real link makes the browser send a natural
+        referer — lose this and you can't open the form at all.
         """
         pos = self.evaljs(
             "(function(){var a=document.querySelector(%s);"
@@ -175,7 +176,7 @@ class CDP:
 
 
 class Chrome:
-    """Köprü proxy'si arkasında, CDP açık, taze profille Chrome."""
+    """Chrome behind the bridge proxy, with CDP on and a fresh profile."""
 
     def __init__(self, bridge: Bridge, debug_port: int,
                  user_data_dir: str | None = None,
@@ -194,7 +195,7 @@ class Chrome:
             find_chrome(self.chrome_bin),
             f"--user-data-dir={self.dir}",
             f"--proxy-server={self.bridge.endpoint}",
-            # CDP portu ve yerel servisler proxy'den GEÇMEMELİ
+            # the CDP port and local services must NOT go through the proxy
             "--proxy-bypass-list=127.0.0.1;localhost",
             f"--remote-debugging-port={self.debug_port}",
             "--no-first-run", "--no-default-browser-check",
@@ -229,7 +230,7 @@ class Chrome:
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def raise_window(self) -> None:
-        """Pencereyi öne getir (kullanıcı manuel captcha çözecekse)."""
+        """Brings the window to the front (if the user will solve a captcha)."""
         if not sys_platform_is_mac():
             return
         subprocess.run(
@@ -244,7 +245,7 @@ def sys_platform_is_mac() -> bool:
     return platform.system() == "Darwin"
 
 
-# ------------------------------------------------------------ form JS'leri
+# ------------------------------------------------------------ form JS
 FILL_FORM_JS = """
 function fillForm(sel, values) {
   var set = function (el, v) {
@@ -290,7 +291,7 @@ RECAPTCHA_STATE_JS = """
 })()
 """
 
-# reCAPTCHA v2 standard widget: 304x78 iframe'da checkbox'un merkezi
+# reCAPTCHA v2 standard widget: centre of the checkbox in the 304x78 iframe
 RECAPTCHA_CHECKBOX_OFFSET = (26, 26)
 
 
@@ -299,7 +300,7 @@ def recaptcha_state(cdp: CDP) -> dict:
 
 
 def wait_recaptcha_token(cdp: CDP, timeout: float) -> dict | None:
-    """Token üretilene kadar kollar; süreyi aşarsa None."""
+    """Polls until a token is produced; returns None on timeout."""
     end = time.time() + timeout
     while time.time() < end:
         try:

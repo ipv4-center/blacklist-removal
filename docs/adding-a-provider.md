@@ -1,50 +1,52 @@
-# Yeni Sağlayıcı (DNSBL) Ekleme
+# Adding a New Provider (DNSBL)
 
-Yeni bir blacklist desteklemek için **tek dosya** yazman yeterli. CLI'a,
-runner'a veya tarayıcı katmanına dokunmazsın.
+[English](adding-a-provider.md) · [Türkçe](adding-a-provider-tr.md)
+
+Supporting a new blacklist takes **one file**. You don't touch the CLI, the
+runner, or the browser layer.
 
 ---
 
-## 0. Önce keşif yap
+## 0. Explore first
 
-Kod yazmadan önce sağlayıcının kaldırma akışını **elle** incele:
+Before writing any code, inspect the provider's removal flow **by hand**:
 
 ```bash
-# 1) Zone doğru mu? (IP 203.0.113.115 örneği)
+# 1) Is the zone right? (example IP 203.0.113.115)
 dig +short 115.113.0.203.<zone>
 
-# 2) Kaldırma sayfası ne istiyor? (form alanları, captcha, referer)
-#    Tarayıcının geliştirici araçlarında "Network" sekmesini aç ve
-#    kaldırma akışını elle tamamla; POST edilen alanları not et.
+# 2) What does the removal page want? (form fields, captcha, referer)
+#    Open the "Network" tab in your browser's developer tools and complete
+#    the removal flow by hand; note the POSTed fields.
 
-# 3) Talep hedef IP'den gelmek zorunda mı?
-#    Genelde evet. Emin olmak için kendi IP'n olmayan bir proxy ile dene;
-#    reddediyorsa zorunlu demektir.
+# 3) Must the request come from the target IP?
+#    Usually yes. To be sure, try with a proxy that isn't your IP; if it's
+#    rejected, it's mandatory.
 ```
 
-Şu 5 sorunun cevabı adaptörün iskeletini belirler:
+The answers to these 5 questions determine the adapter's skeleton:
 
-| Soru | Belirlediği şey |
+| Question | What it decides |
 |---|---|
-| Tarayıcı gerekiyor mu (captcha/JS)? | `requires_browser` |
-| Talep hedef IP'den gelmeli mi? | `requires_own_exit_ip` |
-| Kayıt başına mı, IP başına mı? | `discover()` içeriği |
-| Kaç tane kaldırılabilir birim var? | `discover()` çoklu kayıt |
-| İstek limiti var mı? | adaptörde sert sınır |
+| Is a browser required (captcha/JS)? | `requires_browser` |
+| Must the request come from the target IP? | `requires_own_exit_ip` |
+| Per record or per IP? | contents of `discover()` |
+| How many removable units are there? | multiple records in `discover()` |
+| Is there a request limit? | hard limit in the adapter |
 
 ---
 
-## 1. Dosyayı oluştur
+## 1. Create the file
 
-`blremoval/providers/ornek.py`:
+`blremoval/providers/example.py`:
 
 ```python
-"""Ornek DNSBL (dnsbl.ornek.example) — <tarayıcı gerektirir mi, gerekmez mi>.
+"""Example DNSBL (dnsbl.example.com) — <requires a browser or not>.
 
-Mekanizma: <2-3 cümleyle operatörün kaldırma akışı>
+Mechanism: <the operator's removal flow in 2-3 sentences>
 
-Tuzağım:
-  <bulduğun pürüzü buraya yaz; bir sonraki okuyan sen olacaksın>
+My trap:
+  <write the rough edge you found; the next reader will be you>
 """
 from __future__ import annotations
 
@@ -52,63 +54,63 @@ from ..config import Proxy
 from .base import Provider, Result, Task
 
 
-class OrnekProvider(Provider):
-    name = "ornek"
-    zone = "dnsbl.ornek.example"
-    requires_browser = False        # captcha varsa True
+class ExampleProvider(Provider):
+    name = "example"
+    zone = "dnsbl.example.com"
+    requires_browser = False        # True if there is a captcha
     requires_own_exit_ip = True
 
     def discover(self, ip: str, proxy: Proxy) -> list[Task]:
-        """Bu IP için kaldırılacak birimleri listeler.
+        """Lists the units to be removed for this IP.
 
-        Zaten kuyrukta / zaten kalkmış kayıtları BURADA ele; aksi hâlde
-        tekrar tekrar talep gönderirsin.
+        Filter out records that are already queued / already gone HERE;
+        otherwise you'll send the same request over and over.
         """
         return [Task(ip=ip)]
 
     def delist_http(self, task: Task, proxy: Proxy) -> Result:
-        if self.dry_run:            # <- UNUTMA
-            return Result(task, True, "dry-run", "gonderilmedi", str(proxy))
+        if self.dry_run:            # <- DON'T FORGET
+            return Result(task, True, "dry-run", "not sent", str(proxy))
         ...
-        return Result(task, ok, "delist", detay, str(proxy))
+        return Result(task, ok, "delist", detail, str(proxy))
 ```
 
-## 2. Kaydet
+## 2. Register it
 
 `blremoval/providers/__init__.py`:
 
 ```python
-from .ornek import OrnekProvider
+from .example import ExampleProvider
 
 REGISTRY: dict[str, type[Provider]] = {
     DroneblProvider.name: DroneblProvider,
     S5hProvider.name: S5hProvider,
-    OrnekProvider.name: OrnekProvider,      # <- bu kadar
+    ExampleProvider.name: ExampleProvider,      # <- that's all
 }
 ```
 
-`--provider ornek` otomatik olarak `scan`, `delist`, `recheck`'te görünür.
+`--provider example` shows up automatically in `scan`, `delist` and `recheck`.
 
 ---
 
-## 3. Hangi arayüzü kullanacaksın?
+## 3. Which interface will you use?
 
-### HTTP akışı (`requires_browser = False`)
+### HTTP flow (`requires_browser = False`)
 
 ```python
 from ..net import curl_via
 
 def delist_http(self, task, proxy):
     if self.dry_run:
-        return Result(task, True, "dry-run", "gonderilmedi", str(proxy))
+        return Result(task, True, "dry-run", "not sent", str(proxy))
     out = curl_via(proxy.curl_url, self.DELIST_URL, timeout=25)
     ok = "removed" in out.lower()
     return Result(task, ok, "delist", out[:120], str(proxy))
 ```
 
-### Tarayıcı akışı (`requires_browser = True`)
+### Browser flow (`requires_browser = True`)
 
-`session` nesnesi köprü + Chrome + CDP'yi tek elde toplar:
+The `session` object bundles bridge + Chrome + CDP in one place:
 
 ```python
 def delist_browser(self, task, proxy, session):
@@ -116,16 +118,16 @@ def delist_browser(self, task, proxy, session):
 
     cdp.goto(f"{BASE}/lookup?ip={task.ip}")
 
-    # REFERER GEREKEN YERLERDE navigate DEĞİL click_link KULLAN
+    # WHERE A REFERER IS REQUIRED, USE click_link, NOT navigate
     if not cdp.click_link(f'a[href="/remove?id={task.ref}"]'):
-        return Result(task, False, "link", "link yok", str(proxy))
+        return Result(task, False, "link", "no link", str(proxy))
 
     if not session.fill_form({"name": self.submitter_name,
                               "email": self.submitter_email,
                               "notes": self.notes}):
-        return Result(task, False, "fill", "alan yok", str(proxy))
+        return Result(task, False, "fill", "no field", str(proxy))
 
-    state, err = session.solve_recaptcha()      # captcha + manuel devir
+    state, err = session.solve_recaptcha()      # captcha + manual handoff
     if err:
         return Result(task, False, "captcha", err, str(proxy))
 
@@ -133,21 +135,21 @@ def delist_browser(self, task, proxy, session):
         return Result(task, True, "dry-run", f"token {state['token_len']}", str(proxy))
 
     session.click_submit()
-    return Result(task, "tesekkur" in cdp.body_text().lower(),
+    return Result(task, "thank" in cdp.body_text().lower(),
                   "submit", cdp.body_text()[:120], str(proxy))
 ```
 
-`session` API'si:
+`session` API:
 
-| Metot | Ne yapar |
+| Method | What it does |
 |---|---|
-| `session.cdp` | Ham CDP istemcisi (`goto`, `evaljs`, `body_text`, `human_click`, `click_link`, `wait_for`) |
-| `session.fill_form({ad: deger})` | Native setter ile doldurur (React uyumlu) |
-| `session.solve_recaptcha()` | reCAPTCHA v2; otomatik geçmezse kullanıcıya sorar |
+| `session.cdp` | Raw CDP client (`goto`, `evaljs`, `body_text`, `human_click`, `click_link`, `wait_for`) |
+| `session.fill_form({name: value})` | Fills with the native setter (React-compatible) |
+| `session.solve_recaptcha()` | reCAPTCHA v2; asks the user if it isn't passed automatically |
 | `session.click_submit()` | `input[name=ok]` / `button[type=submit]` |
-| `session.dry_run` | Prova modu bayrağı |
+| `session.dry_run` | Rehearsal mode flag |
 
-Form alan adların varsayılandan farklıysa `DEFAULT_SELECTOR`'ı geç:
+If the form field names differ from the default, override `DEFAULT_SELECTOR`:
 
 ```python
 session.selector = "form#x input[name={name}], form#x textarea[name={name}]"
@@ -155,37 +157,37 @@ session.selector = "form#x input[name={name}], form#x textarea[name={name}]"
 
 ---
 
-## 4. Test sırası
+## 4. Test order
 
-**Asla doğrudan gerçek gönderimle test etme.**
+**Never test with a real submission straight away.**
 
 ```bash
-# 1) zone doğrulama
-python -m blremoval scan --provider ornek --ips data/ips.txt
+# 1) zone verification
+python -m blremoval scan --provider example --ips data/ips.txt
 
-# 2) keşif: hangi birimleri buluyor? (yanlışsa hiçbir şey gönderilmez)
-python -m blremoval delist --provider ornek --ips data/ips.txt --only 203.0.113.10
+# 2) discovery: which units does it find? (nothing is sent if this is wrong)
+python -m blremoval delist --provider example --ips data/ips.txt --only 203.0.113.10
 
-# 3) dry-run uçtan uca (captcha dahil, submit yok)
-python -m blremoval delist --provider ornek --ips data/ips.txt --only 203.0.113.10
+# 3) end-to-end dry-run (captcha included, no submit)
+python -m blremoval delist --provider example --ips data/ips.txt --only 203.0.113.10
 
-# 4) TEK IP ile gerçek gönderim, sonucu elle doğrula
-python -m blremoval delist --provider ornek --ips data/ips.txt --only 203.0.113.10 --go
+# 4) real submission for a SINGLE IP, verify the result by hand
+python -m blremoval delist --provider example --ips data/ips.txt --only 203.0.113.10 --go
 
-# 5) sonra toplu
-python -m blremoval delist --provider ornek --ips data/ips.txt --go
+# 5) only then, bulk
+python -m blremoval delist --provider example --ips data/ips.txt --go
 ```
 
 ---
 
-## Sık yapılan hatalar
+## Common mistakes
 
-| Hata | Sonuç | Doğrusu |
+| Mistake | Consequence | Correct approach |
 |---|---|---|
-| `self.dry_run`'ı kontrol etmemek | Prova modu **gerçek istek gönderir** | Her `delist_*` fonksiyonunun başında kontrol et |
-| `Page.navigate` ile forma gitmek | `Nice try` / referer reddi | `session.cdp.click_link(...)` |
-| `discover()`'ı her zaman 1 kayıt döndürmek | Çok kayıtlı IP'ler eksik kalır | Kaynağı gerçekten parse et |
-| Zaten `pending` kayda tekrar göndermek | Operatör spam sayar | `discover()` içinde ele |
-| Hata durumunda tekrar denemek | İstek limitini aşarsın | Limiti adaptörde sert sınırla |
-| Şifreyi loga yazmak | Kimlik sızıntısı | `Result(..., str(proxy))` kullan — `__str__` şifreyi gizler |
-| `Result.ok`'u HTTP 200'e göre vermek | Reddedilen sayfa da 200 döner | Yanıt **metnindeki** kabul ifadesini ara |
+| Not checking `self.dry_run` | Rehearsal mode **sends real requests** | Check it at the top of every `delist_*` function |
+| Going to the form with `Page.navigate` | `Nice try` / referer rejection | `session.cdp.click_link(...)` |
+| Making `discover()` always return 1 record | IPs with multiple records stay partially listed | Actually parse the source |
+| Re-sending for a record that is already `pending` | The operator counts it as spam | Filter it inside `discover()` |
+| Retrying on errors | You exceed the request limit | Hard-code the limit in the adapter |
+| Writing the password to the log | Credential leak | Use `Result(..., str(proxy))` — `__str__` hides the password |
+| Setting `Result.ok` from HTTP 200 | A rejected page also returns 200 | Look for the acceptance phrase in the response **text** |

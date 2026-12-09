@@ -1,14 +1,15 @@
-# Delist / scan hedefi IP listesi ŞABLONU
+# Template for the delist / scan target IP list
 #
-# Kopyala -> "ips.txt" yap. Satır başına bir IP. `#` ile başlayan satırlar
-# ve geçersiz satırlar yok sayılır.
+# Copy -> rename to "ips.txt". One IP per line. Lines starting with `#` and
+# invalid lines are ignored.
 #
-# CSV de kabul edilir; o durumda "ip" adında bir sütun olmalı:
-#     ip,not
-#     203.0.113.10,musteri-a
+# CSV is also accepted; in that case it must have a column named "ip":
+#     ip,note
+#     203.0.113.10,customer-a
 #
-# Genelde elle yazılmaz; `scan` komutu listeli IP'leri bu biçimde yazar:
-#     python -m blremoval scan --ips tum-ip.txt --listed-out data/ips.txt
+# Usually not written by hand; the `scan` command writes listed IPs in this
+# format:
+#     python -m blremoval scan --ips all-ips.txt --listed-out data/ips.txt
 
 203.0.113.10
 203.0.113.11

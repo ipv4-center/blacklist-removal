@@ -9,27 +9,27 @@ dist/
 venv/
 .pytest_cache/
 
-# İşletim sistemi
+# Operating system
 .DS_Store
 Thumbs.db
 
-# ------------------------------------------------------------------ HASSAS
-# Proxy kimlik bilgileri — ASLA commit edilmez.
-# Şablon: data/proxy-creds.example.tsv
+# ------------------------------------------------------------------ SENSITIVE
+# Proxy credentials — NEVER committed.
+# Template: data/proxy-creds.example.tsv
 data/proxy-creds.tsv
 data/creds*.tsv
 *creds*.tsv
 !data/proxy-creds.example.tsv
 !examples/*example*.tsv
 
-# Çalışan müşteri verileri (IP listeleri, loglar, tarama çıktıları)
+# Live customer data (IP lists, logs, scan outputs)
 data/*.txt
 data/*.csv
 data/logs/
 !data/notes.example.txt
 !data/ips.example.txt
 
-# Ortam değişkenleri / sırlar
+# Environment variables / secrets
 *.env
 !.env.example
 

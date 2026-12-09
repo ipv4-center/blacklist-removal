@@ -1,12 +1,12 @@
-"""Bir IP için tarayıcı oturumu: köprü + Chrome + CDP + captcha çözümü.
+"""Browser session for one IP: bridge + Chrome + CDP + captcha solving.
 
-Sağlayıcı adaptörleri (`providers/`) bu nesneyi kullanır; Chrome/CDP
-ayrıntıları burada kalır.
+Provider adapters (`providers/`) use this object; Chrome/CDP details stay here.
 
-MANUEL CAPTCHA DENEYİMİ
-    Google görsel meydan okuma açarsa: Chrome öne getirilir ve terminalde
-    uyarı basılır. Kullanıcı ENTER'A BASMAZ — token üretildiği anda
-    (0.7 sn aralıkla kollar) akış KENDİLİĞİNE devam eder.
+MANUAL CAPTCHA EXPERIENCE
+    If Google shows a visual challenge: Chrome is brought to the front and a
+    warning is printed to the terminal. The user does NOT press ENTER — the
+    moment the token is produced (polled every 0.7s) the flow continues ON ITS
+    OWN.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from .browser import (CDP, Chrome, FILL_FORM_JS, RECAPTCHA_CHECKBOX_OFFSET,
 from .config import Proxy
 from .net import Bridge, free_port
 
-#: form alanı adı -> CSS seçici üretici
+#: form field name -> CSS selector generator
 DEFAULT_SELECTOR = "input[name={name}], textarea[name={name}]"
 
 
@@ -37,15 +37,15 @@ class BrowserSession:
         self.chrome: Chrome | None = None
         self.cdp: CDP | None = None
 
-    # -------------------------------------------------- yaşam döngüsü
+    # -------------------------------------------------- lifecycle
     def __enter__(self) -> "BrowserSession":
         self.bridge = Bridge(self.proxy, free_port(18800))
         self.bridge.start()
         self.chrome = Chrome(self.bridge, self.debug_port,
                              chrome_bin=self.chrome_bin)
         if not self.chrome.start():
-            raise RuntimeError("Chrome başlatılamadı "
-                               "(BLREMOVAL_CHROME ile yolu göster)")
+            raise RuntimeError("failed to start Chrome "
+                               "(point BLREMOVAL_CHROME to the path)")
         self.cdp = CDP(self.debug_port)
         self.cdp.connect()
         time.sleep(1.5)
@@ -60,14 +60,14 @@ class BrowserSession:
 
     # -------------------------------------------------- form
     def fill_form(self, values: dict[str, str]) -> bool:
-        """Ad -> değer haritasını forma yazar (React uyumlu native setter)."""
+        """Writes a name -> value map into the form (React-compatible setter)."""
         res = self.cdp.evaljs(
             f"({FILL_FORM_JS})(function(n){{return {json.dumps(self.selector)}"
             ".replace('{name}', n);}}, "
             f"{json.dumps(values)})")
         out = json.loads(res)
         if not out.get("ok"):
-            self.log(f"    eksik alan: {out.get('missing')}")
+            self.log(f"    missing field: {out.get('missing')}")
         return bool(out.get("ok"))
 
     def click_submit(self, name: str = "ok") -> bool:
@@ -91,14 +91,15 @@ class BrowserSession:
                         manual_timeout: float = 1800,
                         allow_manual: bool = True
                         ) -> tuple[dict | None, str | None]:
-        """reCAPTCHA v2 checkbox'u çözer. (state, hata) döner.
+        """Solves the reCAPTCHA v2 checkbox. Returns (state, error).
 
-        Otomatik geçmezse kullanıcıya sorar ve token'ı sessizce kollar.
+        If it isn't passed automatically, asks the user and silently polls for
+        the token.
         """
         cdp = self.cdp
         state = recaptcha_state(cdp)
         if not state["has_widget"]:
-            return None, "reCAPTCHA widget yok"
+            return None, "no reCAPTCHA widget"
         if state["token_len"] > 30:
             return state, None
 
@@ -110,38 +111,38 @@ class BrowserSession:
                 continue
             dx, dy = RECAPTCHA_CHECKBOX_OFFSET
             x, y = rect["x"] + dx, rect["y"] + dy
-            self.log(f"    captcha tiklaniyor ({x},{y}) deneme {attempt}")
+            self.log(f"    clicking captcha ({x},{y}) attempt {attempt}")
             cdp.human_click(x, y)
             got = wait_recaptcha_token(cdp, auto_timeout)
             if got:
                 return got, None
             state = recaptcha_state(cdp)
             if attempt == 1:
-                self.log("    token gelmedi, tekrar deneniyor...")
+                self.log("    no token yet, retrying...")
                 time.sleep(1.2)
 
         if not allow_manual:
-            return None, "captcha otomatik gecilmedi (--no-ask)"
+            return None, "captcha not passed automatically (--no-ask)"
 
         self._ask_manual(state)
         got = wait_recaptcha_token(cdp, manual_timeout)
         if not got:
-            return None, f"{int(manual_timeout)} sn icinde token uretilmedi"
+            return None, f"no token produced within {int(manual_timeout)}s"
         if self.chrome:
             self.chrome.raise_window()
-        self.log("    captcha cozuldu, devam ediliyor...")
+        self.log("    captcha solved, continuing...")
         return got, None
 
     def _ask_manual(self, state: dict) -> None:
         bar = "=" * 70
         self.log(f"\n{bar}")
-        self.log("  >>> CAPTCHA ELLE COZULMELI")
+        self.log("  >>> CAPTCHA MUST BE SOLVED BY HAND")
         if state.get("challenge"):
-            self.log("  Google goruntu secme meydan okumasi acti.")
+            self.log("  Google opened an image-selection challenge.")
         else:
-            self.log("  Checkbox isaretlendi ama Google token uretmedi.")
-        self.log("  Chrome penceresi one geldi -> captcayi coz.")
-        self.log("  Cozuldugu AN otomatik devam eder (ENTER gerekmez).")
+            self.log("  Checkbox was clicked but Google produced no token.")
+        self.log("  Chrome window comes to the front -> solve the captcha.")
+        self.log("  The moment it is solved it continues automatically (no ENTER).")
         self.log(bar, )
         if self.chrome:
             self.chrome.raise_window()

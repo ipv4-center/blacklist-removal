@@ -1,14 +1,13 @@
-"""Ağ yardımcıları: yerel proxy köprüsü, çıkış IP doğrulama, DNSBL sorgusu.
+"""Network helpers: local proxy bridge, exit IP verification, DNSBL lookup.
 
-Bu modül sağlayıcıdan bağımsızdır. Kritik tasarım kararı:
+This module is provider-independent. The critical design decision:
 
-    Bir IP'yi ancak O IP'NIN KENDİ PROXY'SİNDEN çıkarak temsil edebilirsin.
+    You can only represent an IP by exiting through THAT IP'S OWN PROXY.
 
-Birçok delist mekanizması (s5h gibi) "talep listelenmiş IP'den gelsin"
-şartı koşar; DroneBL gibi formlar ise reCAPTCHA token'ının geldiği IP'yi
-kontrol eder. Bu yüzden havuzdaki yanlış bir proxy ile istek atmak,
-yanlış bir IP'yi delist etmeye çalışmak anlamına gelir. Bunu `verify_exit`
-görev başına zorunlu bir kapı olarak engeller.
+Many delist mechanisms (like s5h) require "the request comes from the listed
+IP"; forms like DroneBL's check the IP the reCAPTCHA token came from. So
+sending a request through the wrong proxy in the pool means trying to delist
+the wrong IP. `verify_exit` enforces this as a mandatory per-task gate.
 """
 from __future__ import annotations
 
@@ -26,7 +25,7 @@ HDR_END = b"\r\n\r\n"
 CHUNK = 65536
 
 
-# ------------------------------------------------------------ köprü (bridge)
+# ------------------------------------------------------------ bridge
 def _pipe(a: socket.socket, b: socket.socket) -> None:
     try:
         while True:
@@ -69,11 +68,11 @@ def _relay(client: socket.socket, up: socket.socket) -> None:
 
 
 class Bridge:
-    """127.0.0.1:<port> -> üst proxy (Proxy-Authorization ekleyerek).
+    """127.0.0.1:<port> -> upstream proxy (adding Proxy-Authorization).
 
-    Chrome `--proxy-server` parametresinde kullanıcı adı/şifre kabul
-    etmez. Bu köprü kimlik doğrulamayı tarayıcı adına ekler, böylece
-    tarayıcı seçilen çıkış IP'sinin proxy'sinden çıkar.
+    Chrome's `--proxy-server` flag does not accept a username/password. This
+    bridge adds the authentication on the browser's behalf, so the browser
+    exits through the proxy of the selected exit IP.
     """
 
     def __init__(self, proxy: Proxy, listen_port: int) -> None:
@@ -107,7 +106,7 @@ class Bridge:
 
             head, rest = buf.split(HDR_END, 1)
             lines = head.split(b"\r\n")
-            # tarayıcının gönderdiği (eksik/yanlış) auth'u bizimkiyle değiştir
+            # replace the (missing/wrong) auth sent by the browser with ours
             keep = [l for l in lines[1:]
                     if not l.lower().startswith(b"proxy-authorization:")]
             newhead = b"\r\n".join(
@@ -172,7 +171,7 @@ class Bridge:
 
 
 def free_port(start: int, span: int = 400) -> int:
-    """Dinlemeye uygun boş bir yerel port bul."""
+    """Finds a free local port suitable for listening."""
     for port in range(start, start + span):
         s = socket.socket()
         try:
@@ -182,12 +181,12 @@ def free_port(start: int, span: int = 400) -> int:
             continue
         finally:
             s.close()
-    raise RuntimeError(f"{start}..{start + span} arasında boş port yok")
+    raise RuntimeError(f"no free port between {start} and {start + span}")
 
 
-# ------------------------------------------------------------ çıkış IP
+# ------------------------------------------------------------ exit IP
 def _parse_exit_ip(text: str) -> str | None:
-    """Farklı uç noktaların çıktısından IPv4 adresini çıkarır."""
+    """Extracts the IPv4 address from the output of various endpoints."""
     for line in text.splitlines():
         low = line.lower()
         if low.startswith("ipv4:"):
@@ -202,7 +201,7 @@ def _parse_exit_ip(text: str) -> str | None:
 
 def curl_via(proxy_url: str, url: str, timeout: int = 25,
              headers: bool = False) -> str:
-    """curl ile proxy üzerinden istek. Header'ları da döndürür (headers=True)."""
+    """Request through a proxy with curl. Also returns headers (headers=True)."""
     cmd = ["curl", "-sS", "-m", str(timeout), "-A", USER_AGENT, "-x", proxy_url]
     if headers:
         cmd += ["-D", "-", "-o", "/dev/null"]
@@ -218,14 +217,14 @@ def curl_via(proxy_url: str, url: str, timeout: int = 25,
 def verify_exit(proxy: Proxy, expected: str, retries: int = 2,
                 timeout: int = 12, budget: float = 40.0
                 ) -> tuple[bool, str | None]:
-    """Proxy'nin gerçekten `expected` IP'sinden çıkıp çıkmadığını doğrular.
+    """Verifies that the proxy really exits as the `expected` IP.
 
-    Birden fazla uç noktayı dener. Toplam süre `budget` ile sınırlıdır:
-    ölü bir proxy'de 3 uç nokta × 2 deneme × 25 sn = ~150 sn çalmasını
-    engeller (gerçek gözlem: havuzdaki bazı portlar ölü olabiliyor).
+    Tries several endpoints. Total time is capped by `budget`: it prevents a
+    dead proxy from stealing 3 endpoints x 2 attempts x 25s = ~150s (real
+    observation: some ports in a pool can be dead).
 
-    Uç noktalara ulaşılamazsa (hepsi timeout) (False, None) döner;
-    çağıran bu durumda IP'yi ATLAMALI — tahminle delist yapılmaz.
+    If no endpoint is reachable (all time out) it returns (False, None); the
+    caller must then SKIP the IP — we never delist on a guess.
     """
     deadline = time.time() + budget
     seen_any: str | None = None
@@ -241,9 +240,9 @@ def verify_exit(proxy: Proxy, expected: str, retries: int = 2,
             if seen == expected:
                 return True, seen
             if seen:
-                # uç nokta çalışıyor ama IP farklı -> kesin uyumsuzluk
+                # endpoint works but IP differs -> definite mismatch
                 return False, seen
-            seen_any = seen_any or "timeout/ulasilamadi"
+            seen_any = seen_any or "timeout/unreachable"
         if time.time() < deadline - 2:
             time.sleep(1.0 + attempt)
     return False, seen_any
@@ -251,9 +250,10 @@ def verify_exit(proxy: Proxy, expected: str, retries: int = 2,
 
 # ------------------------------------------------------------ DNSBL sorgusu
 def dnsbl_lookup(ip: str, zone: str, timeout: float = 3.0) -> str | None:
-    """IP zone'da listeliyse yanıt kodunu (örn '127.0.0.2'), değilse None döner.
+    """Returns the response code (e.g. '127.0.0.2') if the IP is listed in the
+    zone, otherwise None.
 
-    Standart DNSBL sorgusu: ters çevrilmiş IP + zone A kaydı.
+    Standard DNSBL query: reversed IP + the zone's A record.
     """
     old = socket.getdefaulttimeout()
     socket.setdefaulttimeout(timeout)
@@ -268,9 +268,9 @@ def dnsbl_lookup(ip: str, zone: str, timeout: float = 3.0) -> str | None:
 
 def scan(ips: list[str], zones: dict[str, str],
          workers: int = 20) -> list[dict]:
-    """Tüm IP'leri tüm zone'larda paralel sorgular.
+    """Queries all IPs against all zones in parallel.
 
-    Dönüş: [{'ip', 'provider': {ad: kod}, 'listed': [ad], 'clean': bool}]
+    Returns: [{'ip', 'provider': {name: code}, 'listed': [name], 'clean': bool}]
     """
     def one(ip: str) -> dict:
         results = {name: dnsbl_lookup(ip, zone) for name, zone in zones.items()}

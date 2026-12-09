@@ -1,18 +1,19 @@
-Form açıklama metni ŞABLONU — delist sırasında "notes" alanına yazılır.
+Form description text TEMPLATE — written into the "notes" field during delist.
 
-KURALLAR
-  * İngilizce yaz (bazı operatörler kural olarak İngilizce ister).
-  * Kısa ve somut ol. Gönüllüler yüzlerce talep okuyor; 3-5 cümle yeter.
-  * Şunları MUTLAKA belirt:
-      - Bu IP'lerin/alt ağın sana (veya müşterine) ait olduğu
-      - Listelenmeye neyin sebep olduğu (veya ne bulduğun)
-      - Sorunu nasıl KALICI olarak çözdüğün
-      - Neden kendini kendin kaldıramadığın (hesap/RPC key yokluğu vb.)
-  * Operatör "hizmet sağlayıcıysan bunu açıkça beyan et" diyorsa beyan et;
-    gizlemek reddedilme sebebidir.
-  * Kopyala-yapıştır izlenimi veren uzun şablonlardan kaçın.
+RULES
+  * Write in English (some operators require English as a rule).
+  * Be short and concrete. Volunteers read hundreds of requests; 3-5 sentences
+    are enough.
+  * You MUST state:
+      - that these IPs / this subnet belong to you (or your customer)
+      - what caused the listing (or what you found)
+      - how you PERMANENTLY fixed the problem
+      - why you can't remove yourself (no account/RPC key, etc.)
+  * If the operator says "if you are a service provider, state it clearly",
+    state it; hiding it is a reason for rejection.
+  * Avoid long templates that look copy-pasted.
 
-ÖRNEK (kısa ve çalışan)
+EXAMPLE (short and working)
 -------------------------------------------------------------------------
 Hi,
 
@@ -27,5 +28,5 @@ longer possible, so the reported condition cannot recur.
 Thank you for your time.
 -------------------------------------------------------------------------
 
-Kendi metnini yazdıktan sonra:
+After writing your own text:
     python -m blremoval delist --provider dronebl --ips data/ips.txt --notes data/notes.txt

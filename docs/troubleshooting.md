@@ -1,25 +1,27 @@
-# Sorun Giderme
+# Troubleshooting
 
-## Kurulum / genel
+[English](troubleshooting.md) · [Türkçe](troubleshooting-tr.md)
 
-| Belirti | Sebep | Çözüm |
+## Installation / general
+
+| Symptom | Cause | Fix |
 |---|---|---|
-| `ModuleNotFoundError: websocket` | Bağımlılık kurulu değil | `pip install -r requirements.txt` |
-| `Chrome bulunamadı` | Chrome kurulu değil / farklı yolda | Kur veya `export BLREMOVAL_CHROME="/yol/Google Chrome"` |
-| `proxy gateway adresi bilinmiyor` | TSV'de gateway tanımı yok | Dosyaya `# gateway: host` satırı ekle veya `--gateway host` ver |
-| `proxy kimlik dosyası yok` | `data/proxy-creds.tsv` henüz yok | `python -m blremoval init-creds --from <tablo>` |
-| `bilinmeyen sağlayıcı` | Yazım hatası | `--help` çıktısındaki `choices` listesine bak |
+| `ModuleNotFoundError: websocket` | Dependency not installed | `pip install -r requirements.txt` |
+| `Chrome bulunamadı` / `Chrome not found` | Chrome not installed / different path | Install it or `export BLREMOVAL_CHROME="/path/Google Chrome"` |
+| `proxy gateway adresi bilinmiyor` | No gateway defined in the TSV | Add a `# gateway: host` line to the file or pass `--gateway host` |
+| `proxy kimlik dosyası yok` | `data/proxy-creds.tsv` doesn't exist yet | `python -m blremoval init-creds --from <table>` |
+| `bilinmeyen sağlayıcı` | Typo | Look at the `choices` list in the `--help` output |
 
 ---
 
-## Proxy / çıkış IP
+## Proxy / exit IP
 
-### `TUTMUYOR  gorunen: timeout/ulasilamadi`
+### `MISMATCH  seen: timeout/unreachable`
 
-Proxy portu ölü ya da sağlayıcı IP'ni engellemiş.
+The proxy port is dead or the provider has blocked your IP.
 
 ```bash
-# tek bir proxy'yi ham olarak dene
+# try a single proxy raw
 python - <<'PY'
 from blremoval.config import load_pool
 from blremoval.net import curl_via
@@ -29,35 +31,35 @@ print(repr(curl_via(p.curl_url, "https://api.ipify.org", timeout=15))[:200])
 PY
 ```
 
-- Boş/timeout → port ölü. Sağlayıcıdan yeni port iste.
-- **Farklı IP dönüyorsa** havuz eşlemen yanlış: o IP'yi delist etmeye
-  çalışma, listeden çıkar.
+- Empty/timeout → the port is dead. Ask the provider for a new port.
+- **A different IP returned?** Your pool mapping is wrong: don't try to delist
+  that IP, remove it from the list.
 
-> Doğrulama toplam ~40 sn ile sınırlıdır (ölü proxy'de 3 uç nokta ×
-> tekrar deneme ile 150+ sn çalmasını engellemek için). Çok yavaş bir
-> havuzda `verify_exit(..., budget=90)` verebilirsin.
+> Verification is capped at ~40s total (so a dead proxy can't burn 150+ seconds
+> with 3 endpoints × retries). On a very slow pool you can pass
+> `verify_exit(..., budget=90)`.
 
-### `verify` çok yavaş
+### `verify` is very slow
 
-Paralellik varsayılan 8:
+Parallelism defaults to 8:
 
 ```bash
 python -m blremoval verify --all --workers 20
 ```
 
-### Chrome açılıyor ama sayfa boş / proxy hatası
+### Chrome opens but the page is blank / proxy error
 
-`--proxy-bypass-list` bozulmuş olabilir. CDP portu proxy'den geçerse
-tarayıcı kontrol edilemez. `blremoval/browser.py` içindeki
-`--proxy-bypass-list=127.0.0.1;localhost` satırını kaldırma.
+`--proxy-bypass-list` may have been broken. If the CDP port goes through the
+proxy, the browser becomes uncontrollable. Don't remove the
+`--proxy-bypass-list=127.0.0.1;localhost` line in `blremoval/browser.py`.
 
-### Chrome birden fazla pencere açtı / kapanmadı
+### Chrome opened multiple windows / didn't quit
 
-Ctrl-C ile kesinti sonrası süreç artığı kalabilir:
+An interrupt with Ctrl-C can leave process remnants:
 
 ```bash
 pkill -f "remote-debugging-port=19"
-rm -rf /var/folders/*/*/T/blremoval_*        # macOS geçici profilleri
+rm -rf /var/folders/*/*/T/blremoval_*        # macOS temp profiles
 ```
 
 ---
@@ -66,20 +68,20 @@ rm -rf /var/folders/*/*/T/blremoval_*        # macOS geçici profilleri
 
 ### `Nice try, but thats not the way we roll nowadays.`
 
-DroneBL reddi. **Parantez içindeki kodu oku:**
+DroneBL rejection. **Read the code in parentheses:**
 
-| Kod | Sebep | Çözüm |
+| Code | Reason | Fix |
 |---|---|---|
-| `(REF)` | `Referer` yok | Linke **tıklayarak** git (`click_link`), `navigate` ile değil |
-| `(SES)` | Oturum/çerez yok | Önce `/lookup?ip=` sayfasını aç |
+| `(REF)` | No `Referer` | Go to the link by **clicking** it (`click_link`), not with `navigate` |
+| `(SES)` | No session/cookie | Open the `/lookup?ip=` page first |
 
-Ayrıntı: [provider-notes.md](provider-notes.md)
+Details: [provider-notes.md](provider-notes.md)
 
 ### `link yok (muhtemelen zaten pending/aktif değil)`
 
-Bu **çoğu zaman başarıdır.** Lookup tablosunda "Remove" sütunu `pending
-removal` veya `listing not active` ise link yoktur; zaten kaldırılmış ya da
-kuyruktadır. Ayırt et:
+This is **most often a success.** If the "Remove" column in the lookup table is
+`pending removal` or `listing not active`, there is no link; it's already
+removed or queued. Tell the cases apart:
 
 ```bash
 python - <<'PY'
@@ -88,60 +90,61 @@ from blremoval.providers import get
 pool = load_pool("data/proxy-creds.tsv")
 p = get("dronebl")
 print(p.check_state("203.0.113.70", pool.get("203.0.113.70")))
-# 'not active' -> kalkmış | 'pending' -> kuyrukta | 'listed' -> tekrar dene
+# 'not active' -> removed | 'pending' -> queued | 'listed' -> try again
 PY
 ```
 
 ### `captcha otomatik gecilmedi (--no-ask)`
 
-`--no-ask` kapalıysa araç Chrome'u öne getirir ve token'ı 30 dk kollar —
-**ENTER gerekmez**, captcha'yı çözdüğün an devam eder.
+If `--no-ask` is off, the tool brings Chrome to the front and polls for the
+token for 30 minutes — **no ENTER needed**, it continues the moment you solve
+the captcha.
 
-Sürekli manuel captcha alıyorsan proxy havuzun Google'ın güven
-eşiğinin altında. Çözüm: daha temiz (konut/residential) çıkış IP'leri,
-`--sleep` artır (6 → 15 sn), aynı anda tek Chrome ile git.
+If you keep getting manual captchas, your proxy pool is below Google's trust
+threshold. Fix: cleaner (residential) exit IPs, raise `--sleep` (6 → 15s), run
+one Chrome at a time.
 
 ### `submit: belirsiz`
 
-Yanıt metni tanıdık değil. Gerçek yanıtı gör:
+The response text is unfamiliar. See the real response:
 
 ```bash
 python -m blremoval delist --provider dronebl --ips data/ips.txt \
        --only 203.0.113.10 --go
-# terminalde sayfa metninin ilk 120 karakteri loglanır
+# the first 120 characters of the page text are logged to the terminal
 ```
 
-Sonucu `data/logs/*.csv` dosyasından da inceleyebilirsin.
+You can also inspect the result from `data/logs/*.csv`.
 
-### Dry-run'a rağmen istek gitti
+### A request was sent despite dry-run
 
-Bu bir **bug**. Adaptör `self.dry_run` kontrolünü atlamış demek. İlgili
-`delist_http` / `delist_browser` fonksiyonunun başına ekle:
+This is a **bug.** The adapter skipped its `self.dry_run` check. Add it to the
+top of the relevant `delist_http` / `delist_browser` function:
 
 ```python
 if self.dry_run:
-    return Result(task, True, "dry-run", "gonderilmedi", str(proxy))
+    return Result(task, True, "dry-run", "not sent", str(proxy))
 ```
 
-### `recheck` hâlâ listeli gösteriyor ama sağlayıcı "kalktı" diyor
+### `recheck` still shows listed but the provider says "removed"
 
-İki ayrı doğruluk var:
+There are two separate truths:
 
-| Kontrol | Ne söyler |
+| Check | What it tells you |
 |---|---|
-| `recheck` (DNS) | Zone hâlâ IP'yi yayınlıyor mu |
-| `check_state()` (web) | Operatörün arayüzünde kaydın durumu |
+| `recheck` (DNS) | Whether the zone still publishes the IP |
+| `check_state()` (web) | Your record's state in the operator's UI |
 
-DroneBL'de talep alınınca arayüz `pending` der ama **DNS hâlâ listelidir**;
-onaydan sonra düşer (1 gün–1 hafta). Bu beklenen davranış.
+On DroneBL, once a request is accepted the UI says `pending` but **DNS is still
+listed**; it drops after approval (1 day – 1 week). This is expected behaviour.
 
-Tersine, s5h'ta etki anındadır: `recheck --provider s5h` sonucu hemen
-gösterir.
+Conversely, on s5h the effect is instant: `recheck --provider s5h` shows the
+result immediately.
 
-### `recheck` hiç değişmiyor
+### `recheck` never changes
 
-Bazı resolver'lar negatif sonucu agresif önbelleğe alır. Farklı resolver
-ile doğrula:
+Some resolvers cache negative answers aggressively. Verify with a different
+resolver:
 
 ```bash
 dig +short 115.113.0.203.dnsbl.dronebl.org @1.1.1.1
@@ -150,12 +153,12 @@ dig +short 115.113.0.203.all.s5h.net @8.8.8.8
 
 ---
 
-## Güvenlik notları
+## Security notes
 
-- `data/proxy-creds.tsv` **commit edilmez** (`.gitignore` kapsar, mod `600`).
-  Yanlışlıkla commit ettiysen: `git rm --cached` **yetmez**, geçmişi
-  temizle ve şifreleri **değiştir**.
-- Loglar yalnızca proxy kullanıcı adını içerir; şifre yazılmaz.
-- Çıkış IP doğrulama üçüncü taraf uç noktalarına yalnızca IP bilgini
-  gönderir. Hassasiyet varsa kendi `whatismyip` sunucunu `config.py`'de
-  tek satırla kullan.
+- `data/proxy-creds.tsv` is **never committed** (`.gitignore` covers it, mode
+  `600`). If you committed it by accident: `git rm --cached` is **not enough**,
+  rewrite history and **rotate** the passwords.
+- Logs contain only the proxy username; no password is ever written.
+- Exit IP verification sends only your IP information to third-party endpoints.
+  If you need more privacy, use your own `whatismyip` server with one line in
+  `config.py`.

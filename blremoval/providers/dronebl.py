@@ -1,29 +1,31 @@
-"""DroneBL (dnsbl.dronebl.org) — tarayıcı gerektiren form adaptörü.
+"""DroneBL (dnsbl.dronebl.org) — form adapter that requires a browser.
 
-Mekanizma: her kaydın bir incident ID'si var ve kaldırma formu üç
-tuzağa sahip. Hepsini aşmadan formu gönderemezsin:
+Mechanism: every record has an incident ID and the removal form has three
+traps. You can't submit the form without getting past all of them:
 
-  1. REFERER KONTROLÜ
-     `/remove?incident=N` adresine `Page.navigate` ile gitmek Referer
-     başlığı TAŞIMAZ ve sunucu reddeder:
+  1. REFERER CHECK
+     Going to `/remove?incident=N` with `Page.navigate` does NOT carry a
+     Referer header and the server rejects you:
          "Nice try, but thats not the way we roll nowadays. (REF)"
-     Parantez içindeki kod reddin sebebini söy: REF=referer, SES=session.
-     ÇÖZÜM: /lookup sayfasındaki gerçek "request removal" linkine
-     gerçek fareyle tıklamak (Chrome doğal referer gönderir).
+     The code in parentheses says why you were rejected: REF=referer,
+     SES=session.
+     FIX: click the real "request removal" link on the /lookup page with a
+     real mouse (Chrome sends a natural referer).
 
   2. reCAPTCHA v2 (checkbox)
-     Token dışarıdan üretilemez; curl POST'ları hep reddedilir.
-     ÇÖZÜM: gerçek Chrome, hedef IP'nin proxy'si üzerinden.
-     Deneyim: kaliteli proxy havuzundan checkbox TEK TIKLA geçiyor,
-     görsel meydan okuma neredeyse hiç gelmiyor (27/27 gözlem).
+     The token cannot be produced externally; curl POSTs are always rejected.
+     FIX: real Chrome, through the target IP's proxy.
+     Experience: from a quality proxy pool the checkbox passes with ONE CLICK,
+     a visual challenge almost never appears (27/27 observations).
 
-  3. KAYIT DURUMU
-     Talep alınınca link "pending removal" olur ve TIKANAMAZ.
-     Fiilen kalkınca "listing not active" olur. İkisi de "dokunma" demek;
-     tekrar denemek gereksiz. `discover()` yalnız tıklanabilir linkleri döner.
+  3. RECORD STATE
+     Once a request is accepted the link becomes "pending removal" and is NOT
+     CLICKABLE. When the record is actually gone it becomes "listing not
+     active". Both mean "don't touch"; retrying is pointless. `discover()`
+     returns only clickable links.
 
-Ayrıca: bir IP'nin BİRDEN FAZLA kaydı olabilir ve operatör "tümünü
-kaldırman gerekir" der. `discover()` hepsini döner.
+Also: an IP can have MORE THAN ONE record and the operator says "you must
+remove all of them". `discover()` returns all of them.
 """
 from __future__ import annotations
 
@@ -35,7 +37,7 @@ from .base import Provider, Result, Task
 
 BASE = "https://www.dronebl.org"
 FORM_MARKER = "Manual removal request form"
-#: formdaki reCAPTCHA site anahtarı (genel bilgi, sayfada açıkça duruyor)
+#: the reCAPTCHA site key on the form (public info, sitting openly on the page)
 SITEKEY = "6LeGBBgTAAAAACzoL7xOtpzuDsCn1-s-tzWVde4B"
 
 
@@ -45,12 +47,12 @@ class DroneblProvider(Provider):
     requires_browser = True
     requires_own_exit_ip = True
 
-    # -------------------------------------------------- keşif
+    # -------------------------------------------------- discovery
     def discover(self, ip: str, proxy: Proxy) -> list[Task]:
-        """Lookup sayfasından KALDIRILABİLİR incident'ları listeler.
+        """Lists the REMOVABLE incidents from the lookup page.
 
-        'pending removal' ve 'listing not active' satırlarında link
-        olmadığı için otomatik elenir.
+        Rows with 'pending removal' and 'listing not active' are filtered out
+        automatically because they carry no link.
         """
         from ..net import curl_via
         html = curl_via(proxy.curl_url, f"{BASE}/lookup?ip={ip}", timeout=30)
@@ -78,21 +80,21 @@ class DroneblProvider(Provider):
             return "listed"
         if "There are listings for" not in html:
             return "clean"
-        return "bilinmeyen"
+        return "unknown"
 
     # -------------------------------------------------- delist
     def delist_browser(self, task: Task, proxy: Proxy, session) -> Result:
-        """session: BrowserSession (köprü + Chrome + CDP tek elde)."""
+        """session: BrowserSession (bridge + Chrome + CDP in one place)."""
         cdp = session.cdp
         ip, inc = task.ip, task.ref
 
-        # 1) lookup'a git (sunucu bu IP'yi "görülmuş" işaretler)
+        # 1) go to lookup (the server marks this IP as "seen")
         cdp.goto(f"{BASE}/lookup?ip={ip}", settle=2.0)
 
-        # 2) form: MUTLAKA linke tıklayarak git (referer için)
+        # 2) form: MUST go by clicking the link (for the referer)
         if not cdp.click_link(f'a[href="/remove?incident={inc}"]'):
             return Result(task, False, "link",
-                          "link yok (muhtemelen zaten pending/aktif değil)",
+                          "no link (probably already pending/not active)",
                           str(proxy))
         for _ in range(25):
             if FORM_MARKER in cdp.body_text():
@@ -101,17 +103,17 @@ class DroneblProvider(Provider):
 
         body = cdp.body_text()
         if FORM_MARKER not in body:
-            why = "Nice try (referer/session)" if "Nice try" in body else "form yok"
+            why = "Nice try (referer/session)" if "Nice try" in body else "no form"
             return Result(task, False, "form", why, str(proxy))
 
-        # 3) alanları doldur
+        # 3) fill the fields
         filled = session.fill_form({
             "name": self.submitter_name,
             "email": self.submitter_email,
             "notes": self.notes,
         })
         if not filled:
-            return Result(task, False, "fill", "form alanları bulunamadı",
+            return Result(task, False, "fill", "form fields not found",
                           str(proxy))
 
         # 4) reCAPTCHA
@@ -120,16 +122,16 @@ class DroneblProvider(Provider):
             return Result(task, False, "captcha", err, str(proxy))
 
         if not session.dry_run:
-            # 5) gönder
+            # 5) submit
             if not session.click_submit():
-                return Result(task, False, "submit", "buton bulunamadı",
+                return Result(task, False, "submit", "button not found",
                               str(proxy))
             verdict = self._read_verdict(cdp)
-            ok = verdict == "kabul"
+            ok = verdict == "accepted"
             return Result(task, ok, "submit", verdict, str(proxy))
 
         return Result(task, True, "dry-run",
-                      f"captcha gecti (token {state['token_len']} kr)",
+                      f"captcha passed (token {state['token_len']} chars)",
                       str(proxy))
 
     @staticmethod
@@ -141,12 +143,12 @@ class DroneblProvider(Provider):
             low = text.lower()
             if "has been sent" in low or "dealt with shortly" in low \
                     or "thank you" in low:
-                return "kabul"
+                return "accepted"
             if "nice try" in text:
-                return "reddedildi (nice try)"
+                return "rejected (nice try)"
             if "captcha" in low and any(k in low for k in
                                         ("fail", "invalid", "please")):
                 m = re.search(r"[^\n]*[Cc]aptcha[^\n]*", text)
-                return "captcha reddi: " + (m.group(0).strip()[:70]
-                                            if m else "?")
-        return "belirsiz"
+                return "captcha rejected: " + (m.group(0).strip()[:70]
+                                               if m else "?")
+        return "unclear"

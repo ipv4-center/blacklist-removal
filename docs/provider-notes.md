@@ -1,77 +1,81 @@
-# Sağlayıcı Bazında Tuzaklar
+# Per-Provider Traps
 
-Her DNSBL operatörünün kaldırma akışında farklı pürüzler var. Bu belge,
-adaptörleri yazarken **deneyerek** bulunan davranışları toplar — aynı
-duvara ikinci kez çarpmaman için.
+[English](provider-notes.md) · [Türkçe](provider-notes-tr.md)
+
+Every DNSBL operator has different rough edges in its removal flow. This
+document collects the behaviours found **by experimenting** while writing the
+adapters — so you don't hit the same wall twice.
 
 ---
 
 ## DroneBL (`dnsbl.dronebl.org`)
 
-Tarayıcı gerektirir. Üç ayrı tuzağı var; birini kaçırırsan formu hiç
-gönderemezsin.
+Requires a browser. It has three separate traps; miss one and you can't submit
+the form at all.
 
-### Tuzak 1 — Referer kontrolü
+### Trap 1 — Referer check
 
-`/remove?incident=N` adresine `Page.navigate` ile gitmek `Referer` başlığı
-**TAŞIMAZ**. Sunucu reddeder:
+Navigating to `/remove?incident=N` with `Page.navigate` does **not** carry a
+`Referer` header. The server rejects you:
 
 ```
 Nice try, but thats not the way we roll nowadays. (REF)
 ```
 
-**Parantez içindeki kod reddin sebebini söy** — bunu okumak hata ayıklamanın
-en kısa yolu:
+**The code in parentheses tells you why you were rejected** — reading it is the
+shortest path to a fix:
 
-| Kod | Sebep | Çözüm |
+| Code | Reason | Fix |
 |---|---|---|
-| `(REF)` | Referer başlığı yok/yanlış | Linke **tıklayarak** git |
-| `(SES)` | Oturum/çerez yok | Önce `/lookup?ip=` sayfasını aç |
+| `(REF)` | Referer header missing/wrong | Go to the link by **clicking** it |
+| `(SES)` | No session/cookie | Open the `/lookup?ip=` page first |
 
-**Çözüm:** `/lookup` sayfasındaki gerçek `request removal` linkine gerçek
-fareyle tıklamak. Chrome o zaman doğal referer gönderir.
+**Fix:** click the real `request removal` link on the `/lookup` page with a
+real mouse click. Chrome then sends a natural referer.
 
 ```python
-# YANLIŞ — referer taşımaz
+# WRONG — carries no referer
 cdp.cmd("Page.navigate", {"url": f"{BASE}/remove?incident={inc}"})
 
-# DOĞRU
+# RIGHT
 cdp.goto(f"{BASE}/lookup?ip={ip}")
 cdp.click_link(f'a[href="/remove?incident={inc}"]')
 ```
 
-Ayrıca `curl` ile deniyorsan sıra şu olmalı: önce `/lookup?ip=` (çerez +
-"bu IP görüldü" işareti), sonra `/remove?incident=` + `-e <lookup url>`.
+If you're testing with `curl`, the order must be: first `/lookup?ip=` (cookie +
+"this IP was seen" marker), then `/remove?incident=` + `-e <lookup url>`.
 
-### Tuzak 2 — reCAPTCHA v2
+### Trap 2 — reCAPTCHA v2
 
-Formda `.g-recaptcha` widget'ı var; token dışarıdan üretilemez.
+The form has a `.g-recaptcha` widget; the token cannot be produced externally.
 
-Denenmiş ve **işe yaramayan** yollar:
-- Token'sız `curl POST` → `Nice try`
-- Tarayıcıdan çaldığın token'ı curl ile göndermek → Google, token'ı üreten
-  tarayıcının parmak izi ile geldiği IP'yi eşleştirir; reddedilir
+Tried and **failed** approaches:
+- `curl POST` without a token → `Nice try`
+- Sending a token stolen from the browser via curl → Google matches the
+  fingerprint of the browser that minted the token against the originating IP;
+  rejected
 
-**Çözüm:** formu gerçekten Chrome'da, hedef IP'nin proxy'si üzerinden
-doldurup göndermek.
+**Fix:** fill in and submit the form in real Chrome, through the target IP's
+proxy.
 
-### Tuzak 3 — Kayıt durumunu okumak
+### Trap 3 — Reading the record state
 
-Lookup tablosunun "Remove" sütunu üç hâlde. **İkisinde dokunma:**
+The "Remove" column of the lookup table has three states. **Don't touch two of
+them:**
 
-| Sütun değeri | Anlamı | Ne yapmalı |
+| Column value | Meaning | What to do |
 |---|---|---|
-| `request removal` (link) | Kaldırma bekliyor | **Talep gönder** |
-| `pending removal` (düz yazı) | Talebin alındı, gönüllü bekliyor | **Dokunma** (link zaten yok) |
-| `listing not active` (düz yazı) | Kayıt fiilen kalkmış | **Dokunma** |
+| `request removal` (link) | Awaiting removal | **Send the request** |
+| `pending removal` (plain text) | Your request was received, awaiting a volunteer | **Don't touch** (there is no link anyway) |
+| `listing not active` (plain text) | The record is effectively gone | **Don't touch** |
 
-`discover()` yalnızca link içeren satırları döndürdüğü için ilk bakışta
-"0 kayıt" görünen IP aslında **başarılı** demektir. Bunu hata sanma;
-`check_state()` ile ayır:
+Because `discover()` only returns rows containing a link, an IP that looks like
+"0 records" at first glance is actually **successful.** Don't mistake that for
+an error; separate the cases with `check_state()`:
 
 ```bash
-# 'kayit yok/pending' satırı genelde BAŞARI demektir.
-# Emin olmak için sağlayıcının kendi durumunu sor:
+# A "no record / pending" line usually means SUCCESS.
+# To be sure, ask the provider for its own state:
 python - <<'PY'
 from blremoval.config import load_pool
 from blremoval.providers import get
@@ -82,51 +86,51 @@ for ip in ["203.0.113.70", "203.0.113.111"]:
 PY
 ```
 
-### Çok kayıtlı IP'ler
+### IPs with multiple records
 
-Bir IP'nin **birden fazla** incident kaydı olabilir (farklı tarih/sınıf).
-Operatör "tümünü kaldırman gerekir" der — biri kalırsa IP listeli kalır.
-`discover()` hepsini döner ve araç sırayla gönderir.
+An IP can have **more than one** incident record (different date/class). The
+operator says "you must remove all of them" — if one remains, the IP stays
+listed. `discover()` returns all of them and the tool submits them in order.
 
-### Etki süresi
+### Effect time
 
-Talep alındıktan sonra gönüllü incelemesi tipik **1 gün – 1 hafta**.
-DNS kaydı bu onaydan sonra düşer; `recheck` o zamana kadar listeli görmeye
-devam eder. Bu bir hata değil.
+After a request is accepted, volunteer review typically takes **1 day – 1 week**.
+The DNS record drops only after that approval; `recheck` will keep seeing the IP
+as listed until then. That is not a bug.
 
-### Sonuç mesajı eşleştirmesi
+### Result message matching
 
-Kabul edilen talep şu ifadeleri döndürür: `has been sent`,
-`dealt with shortly`, `thank you`. Araç bunları arar; hiçbiri yoksa sonucu
-`belirsiz` diye loglar ve **başarılı saymaz**.
+An accepted request returns these phrases: `has been sent`,
+`dealt with shortly`, `thank you`. The tool looks for them; if none appear it
+logs the result as `unclear` and does **not** count it as a success.
 
 ---
 
 ## s5h.net (`all.s5h.net`)
 
-En kolay sağlayıcı. Tek HTTP isteği, anında etki, tarayıcı gerekmez.
+The easiest provider. One HTTP request, instant effect, no browser.
 
 ```
-GET http://www.usenix.org.uk/content/rblremove     <- listelenmiş IP'den
+GET http://www.usenix.org.uk/content/rblremove     <- from the listed IP
 ```
 
-### Tuzak — istek limiti
+### Trap — request limit
 
-Operatör, **günde 3'ten fazla** kaldırma isteğini yeniden bloklanma sebebi
-sayıyor. Bu yüzden adaptör IP başına **tam 1** istek atar ve hata durumunda
-**tekrar denemez.**
+The operator treats **more than 3 removal requests per day** as a reason to
+re-list. That is why the adapter sends **exactly 1** request per IP and does
+**not retry** on errors.
 
-Toplu çalıştırmada `--sleep` ile arayı makul tut (varsayılan 6 sn).
+Keep the gap reasonable in bulk runs with `--sleep` (default 6s).
 
-### Çıkış IP kanıtı
+### Exit IP proof
 
-Operatörün kendi `whatismyip` sayfası `IPv4: <adres>` başlığı döndürür.
-Adaptör delist'ten **önce** bu başlığı okur ve hedefle karşılaştırır;
-eşleşmezse IP'ye istek atmadan geçer.
+The operator's own `whatismyip` page returns an `IPv4: <address>` header. The
+adapter reads that header **before** the delist and compares it to the target;
+on a mismatch it moves on without sending anything for that IP.
 
-### Doğrulama
+### Verification
 
-Zone TTL'i çok kısa (saniyeler). `recheck` sonucu hemen gösterir:
+The zone TTL is very short (seconds). `recheck` shows the result immediately:
 
 ```bash
 python -m blremoval recheck --provider s5h --ips data/ips.txt
@@ -134,43 +138,44 @@ python -m blremoval recheck --provider s5h --ips data/ips.txt
 
 ---
 
-## Genel: talep metni (notes) yazarken
+## General: writing the request text (notes)
 
-Operatörlerin çoğunda formda serbest metin alanı var ve gönüllüler bunu
-okuyor. Reddedilen taleplerin ortak sebepleri:
+Most operators have a free-text field in the form and volunteers read it. Common
+reasons for rejection:
 
-- Jenerik / kopyala-yapıştır izlenimi veren uzun şablonlar
-- "Neden bu IP'yi kullanamıyorsun?" sorusunu cevaplamamak
-- Hizmet sağlayıcı olduğunu **gizlemek** — DroneBL açıkça "beyan et" der
-- Sorunu nasıl çözdüğünü söylememek (çözülmemişse kayıt geri gelir)
+- Long generic templates that look copy-pasted
+- Not answering "why can't you use this IP?"
+- **Hiding** that you are a service provider — DroneBL explicitly says "state it"
+- Not saying how you fixed the problem (if it isn't fixed, the record comes back)
 
-İyi bir metin 3–5 cümle: **kimsin → sebep → neyi düzelttin → ne istiyorsun.**
+A good text is 3–5 sentences: **who you are → the cause → what you fixed → what
+you want.**
 
-Şablon ve örnek: [`data/notes.example.txt`](../data/notes.example.txt)
+Template and example: [`data/notes.example.txt`](../data/notes.example.txt)
 
-### Tekrar listelenmeyi önlemek
+### Preventing re-listing
 
-Delist **tek başına kalıcı değil.** Operatörler aktif ihlal görmeye devam
-ederse kaydı geri koyar (DroneBL'nin kayıtları kendiliğinden düşmüyor).
+Delisting is **not permanent on its own.** If operators keep seeing active
+abuse, they put the record back (DroneBL's records don't expire by themselves).
 
-Delist'ten önce:
-- Proxy'leri **kimlik doğrulamalı** yap (tek başına "open proxy" suçlamasının
-  gerçek çözümü bu)
-- İhlalin kaynağını kapat (raporlanan portu kapat / auth ekle)
-- Mümkünse **rDNS (PTR)** ekle — birçok listede yok, güven sinyali
-- 24–48 saat temiz trafik tut, **sonra** delist iste
+Before delisting:
+- Make proxies **authentication-required** (this is the real fix for an "open
+  proxy" accusation on its own)
+- Close the source of the abuse (close the reported port / add auth)
+- Add **rDNS (PTR)** if possible — many lists don't have it, it's a trust signal
+- Keep 24–48 hours of clean traffic, **then** send the delist request
 
 ---
 
-## Kendi sağlayıcını eklerken kontrol listesi
+## Checklist when adding your own provider
 
-1. DNS zone'unu doğrula: `dig +short <ters-ip>.<zone>` → `127.0.0.x` gelmeli
-2. Kaldırma **self-service mı, insan onaylı mı?** → `requires_browser`
-3. Talep hedef IP'den mi gelmeli? → `requires_own_exit_ip` (genelde evet)
-4. Form `Referer` kontrol ediyor mu? → ediyorsa **linke tıkla**, navigate etme
-5. Captcha var mı? türü ne? → `session.solve_recaptcha()` kullan
-6. Kayıt durumunu ayırt edebiliyor musun? → `discover()` gürültüyü elesin
-7. İstek limiti var mı? → adaptörde sert sınırla
-8. **`self.dry_run` bayrağına saygı duy** (aksi hâlde prova modu yalan olur)
+1. Verify the DNS zone: `dig +short <reversed-ip>.<zone>` → should return `127.0.0.x`
+2. Is removal **self-service or human-approved?** → `requires_browser`
+3. Must the request come from the target IP? → `requires_own_exit_ip` (usually yes)
+4. Does the form check `Referer`? → if so, **click the link**, don't navigate
+5. Is there a captcha? what kind? → use `session.solve_recaptcha()`
+6. Can you distinguish record states? → so `discover()` filters the noise
+7. Is there a request limit? → hard-code it in the adapter
+8. **Respect the `self.dry_run` flag** (otherwise rehearsal mode is a lie)
 
-Detay: [adding-a-provider.md](adding-a-provider.md)
+Details: [adding-a-provider.md](adding-a-provider.md)

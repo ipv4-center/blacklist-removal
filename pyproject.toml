@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "blremoval"
-version = "1.0.0"
-description = "DNSBL delist ve dogrulama araci — her IP kendi proxy'sinden cikar"
+version = "1.1.0"
+description = "DNSBL delist and verification tool — each IP exits through its own proxy"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "IPv4Center" }]
-keywords = ["dnsbl", "blacklist", "delist", "rbl", "dronebl", "s5h", "automation"]
+authors = [{ name = "IPv4Center", email = "info@ipv4center.com" }]
+keywords = ["dnsbl", "blacklist", "delist", "rbl", "dronebl", "s5h", "automation", "ipv4"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -30,6 +30,9 @@ blremoval = "blremoval.__main__:main"
 [project.urls]
 Homepage = "https://github.com/ipv4-center/blacklist-removal"
 Issues = "https://github.com/ipv4-center/blacklist-removal/issues"
+IPv4Center = "https://ipv4center.com/"
+"IP Blacklist Monitoring" = "https://ipv4center.com/ip-blacklist-monitoring"
+"Free IP Blacklist Check" = "https://ipv4center.com/ip-blacklist-check"
 
 [tool.setuptools.packages.find]
 include = ["blremoval*"]

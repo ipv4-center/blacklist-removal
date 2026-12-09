@@ -1,12 +1,12 @@
-"""Sağlayıcı (DNSBL operatörü) adaptörlerinin ortak arayüzü.
+"""Shared interface for provider (DNSBL operator) adapters.
 
-Yeni bir liste eklemek = bu sınıftan türeyip 4 şeyi doldurmak:
-`name`, `zone`, `requires_browser`, ve `delist()` / `check_state()`.
+Adding a new list = subclass this and fill in 4 things:
+`name`, `zone`, `requires_browser`, and `delist()` / `check_state()`.
 
-`providers/` altındaki örnekler iki farklı mekanizmayı gösterir:
+The examples under `providers/` show two different mechanisms:
 
-  * s5h     → self-service, tek HTTP isteği, tarayıcı gerekmez, ANINDA etki
-  * dronebl → insan onaylı form, reCAPTCHA, tarayıcı şart, günler sürer
+  * s5h     -> self-service, one HTTP request, no browser, INSTANT effect
+  * dronebl -> human-approved form, reCAPTCHA, browser required, takes days
 """
 from __future__ import annotations
 
@@ -19,10 +19,10 @@ from ..net import verify_exit
 
 @dataclass
 class Task:
-    """Tek bir kaldırma birimi: bir IP (bazen bir incident)."""
+    """A single removal unit: an IP (sometimes an incident)."""
 
     ip: str
-    ref: str = ""            # incident ID vb.; yoksa boş
+    ref: str = ""            # incident ID etc.; empty if none
     note: str = ""
 
     def __str__(self) -> str:
@@ -38,24 +38,24 @@ class Result:
     proxy: str = ""
 
     def __str__(self) -> str:
-        mark = "OK " if self.ok else "HATA"
+        mark = "OK " if self.ok else "FAIL"
         return f"[{mark}] {self.task} | {self.step} | {self.detail}"
 
 
 class Provider:
-    """Bir DNSBL operatörü için delist adaptörü.
+    """A delist adapter for one DNSBL operator.
 
-    Sınıflandırma:
-      requires_browser=False → `delist_http` uygulanır (curl yeterli)
-      requires_browser=True  → `delist_browser` uygulanır (Chrome + CDP)
+    Classification:
+      requires_browser=False -> implement `delist_http` (curl is enough)
+      requires_browser=True  -> implement `delist_browser` (Chrome + CDP)
     """
 
     name: str = ""
-    zone: str = ""                       # örn. "all.s5h.net"
+    zone: str = ""                       # e.g. "all.s5h.net"
     requires_browser: bool = False
-    #: kaldırma talebinin IP'nin KENDİ çıkışından gelmesi zorunlu mu?
+    #: must the removal request come from the IP'S OWN exit?
     requires_own_exit_ip: bool = True
-    #: True iken HİÇBİR sağlayıcı gerçek istek göndermez (prova modu)
+    #: when True, NO provider sends a real request (rehearsal mode)
     dry_run: bool = False
 
     def __init__(self, notes: str = "", submitter_name: str = "",
@@ -65,20 +65,20 @@ class Provider:
         self.submitter_email = submitter_email
         self.dry_run = dry_run
 
-    # -------------------------------------------------- keşif
+    # -------------------------------------------------- discovery
     def discover(self, ip: str, proxy: Proxy) -> list[Task]:
-        """Bu IP için hangi kaldırma birimleri var? (incident listesi vb.)
+        """Which removal units exist for this IP? (incident list etc.)
 
-        Varsayılan: IP'nin kendisi tek bir birimdir.
+        Default: the IP itself is a single unit.
         """
         return [Task(ip=ip)]
 
     def check_state(self, ip: str, proxy: Proxy) -> str:
-        """Sağlayıcının kendi web arayüzünden durum okur.
+        """Reads the state from the provider's own web UI.
 
-        Dönüş serbest metin: 'listed', 'pending', 'not active', 'error' ...
-        DNS doğrulaması (`net.dnsbl_lookup`) bundan bağımsızdır ve her
-        zaman çalışır; bu metod ek bilgi sağlar.
+        Returns free text: 'listed', 'pending', 'not active', 'error' ...
+        DNS verification (`net.dnsbl_lookup`) is independent of this and
+        always works; this method provides extra information.
         """
         return ""
 
@@ -89,19 +89,19 @@ class Provider:
     def delist_browser(self, task: Task, proxy: Proxy, session) -> Result:
         raise NotImplementedError
 
-    # -------------------------------------------------- ortak kapı
+    # -------------------------------------------------- shared gate
     def guard_exit_ip(self, task: Task, proxy: Proxy,
                       log: Callable[[str], None] = print) -> tuple[bool, str]:
-        """Bu görevin proxy'si gerçekten task.ip'den çıkıyor mu?
+        """Does this task's proxy really exit as task.ip?
 
-        ZORUNLU GÜVENLİK KAPISI. Yanlış proxy ile delist isteği atmak,
-        sahibi olmadığın bir IP'yi kaldırmaya çalışmak demektir; bazı
-        operatörler bunu suistimal sayar.
+        MANDATORY SAFETY GATE. Sending a delist request through the wrong
+        proxy means trying to remove an IP you don't own; some operators
+        treat this as abuse.
         """
         if not self.requires_own_exit_ip:
             return True, ""
         ok, seen = verify_exit(proxy, task.ip)
         if not ok:
-            log(f"  çıkış IP doğrulanamadı (görünen: {seen or '-'}, "
-                f"beklenen: {task.ip})")
+            log(f"  exit IP not verified (seen: {seen or '-'}, "
+                f"expected: {task.ip})")
         return ok, seen or ""

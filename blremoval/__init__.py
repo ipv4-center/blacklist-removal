@@ -1,11 +1,11 @@
-"""blremoval — DNSBL delist ve doğrulama araç seti.
+"""blremoval — DNSBL delist and verification toolkit.
 
-Sağlayıcıdan bağımsız çekirdek (proxy havuzu, DNS doğrulama, tarayıcı
-sürücüsü) + sağlayıcı başına ince adaptörler (`providers/`).
+A provider-independent core (proxy pool, DNS verification, browser driver) +
+thin per-provider adapters (`providers/`).
 
-Herkesin kendi proxy'sinden çıkması gereken bir problem olduğu için tüm
-akış "IP -> proxy" eşlemesi üzerine kuruludur.
+Because the problem is one where everyone must exit through their own proxy,
+the whole flow is built on an "IP -> proxy" mapping.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 __all__ = ["__version__"]

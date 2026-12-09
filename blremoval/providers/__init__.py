@@ -1,11 +1,11 @@
-"""Kayıtlı sağlayıcılar.
+"""Registered providers.
 
-Yeni liste eklerken:
-  1. `providers/` altına yeni modül aç, `Provider`'dan türet
-  2. aşağıdaki `REGISTRY`'ye ekle
-  3. `python -m blremoval scan` ile zone'unu doğrula, sonra delist ekle
+To add a new list:
+  1. create a new module under `providers/`, subclass `Provider`
+  2. add it to the `REGISTRY` below
+  3. verify its zone with `python -m blremoval scan`, then add the delist part
 
-CLI tarafında hiçbir yere dokunman gerekmez; `--provider` otomatik görünür.
+You don't touch anything on the CLI side; `--provider` shows up automatically.
 """
 from __future__ import annotations
 
@@ -23,13 +23,13 @@ def get(name: str, **kwargs) -> Provider:
     cls = REGISTRY.get(name.lower())
     if not cls:
         raise SystemExit(
-            f"bilinmeyen sağlayıcı: {name}. "
-            f"Geçerli: {', '.join(sorted(REGISTRY))}")
+            f"unknown provider: {name}. "
+            f"valid: {', '.join(sorted(REGISTRY))}")
     return cls(**kwargs)
 
 
 def all_zones() -> dict[str, str]:
-    """scan/recheck'in DNS sorgusu için {ad: zone}."""
+    """{name: zone} for the scan/recheck DNS query."""
     return {cls.name: cls.zone for cls in REGISTRY.values() if cls.zone}
 
 
