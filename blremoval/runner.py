@@ -19,7 +19,6 @@ import os
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
 
 from .config import LOG_DIR, ProxyPool, ensure_dirs
 from .net import verify_exit

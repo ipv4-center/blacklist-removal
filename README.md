@@ -36,7 +36,7 @@ IP listesi ──> proxy havuzu ──> çıkış IP doğrulama ──> delist �
 ## Kurulum
 
 ```bash
-git clone https://github.com/ipv4-center/blremoval.git
+git clone https://github.com/ipv4-center/blacklist-removal.git
 cd blremoval
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -212,6 +212,8 @@ kendi başına yapar.
 | [docs/adding-a-provider.md](docs/adding-a-provider.md) | Yeni DNSBL adaptörü yazma rehberi |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Hata tabloları ve çözümleri |
 | [docs/case-study.md](docs/case-study.md) | 75 IP'lik bir /24 bloğunun gerçek temizlik süreci (anonymized) |
+| [SECURITY.md](SECURITY.md) | Hassas veri kapsamı, commit öncesi kontrol, sızıntı kurtarma |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Katkı kuralları, yeni sağlayıcı PR akışı |
 
 ---
 

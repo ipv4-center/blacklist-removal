@@ -1,4 +1,4 @@
-# Vaka Çalışması — 250 IP'lik Bir /24 Bloğunun Temizliği
+# Vaka Çalışması — 256 IP'lik Bir /24 Bloğunun Temizliği
 
 > Tüm IP'ler, AS numaraları, alan adları ve kişi bilgileri **anonymize
 > edilmiştir.** IP adresleri RFC 5737 dokümantasyon aralığına

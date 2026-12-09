@@ -9,7 +9,6 @@ CDP ham ama bağımlılıksız: tek harici paket `websocket-client`.
 """
 from __future__ import annotations
 
-import base64
 import json
 import os
 import subprocess
@@ -20,7 +19,6 @@ import urllib.request
 
 import websocket
 
-from .config import USER_AGENT
 from .net import Bridge
 
 CHROME_CANDIDATES = [

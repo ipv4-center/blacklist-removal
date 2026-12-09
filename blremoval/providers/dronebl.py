@@ -27,13 +27,10 @@ kaldırman gerekir" der. `discover()` hepsini döner.
 """
 from __future__ import annotations
 
-import json
 import re
 import time
 
-from ..browser import (RECAPTCHA_CHECKBOX_OFFSET, recaptcha_state,
-                       wait_recaptcha_token)
-from ..config import Proxy, USER_AGENT
+from ..config import Proxy
 from .base import Provider, Result, Task
 
 BASE = "https://www.dronebl.org"

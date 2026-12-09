@@ -17,9 +17,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import __version__, providers
-from .config import (DATA_DIR, DEFAULT_CREDS, DEFAULT_IPS, DEFAULT_NOTES,
+from .config import (DEFAULT_CREDS, DEFAULT_IPS, DEFAULT_NOTES,
                      load_pool, read_ips, write_ips)
-from .net import dnsbl_lookup, scan, verify_exit
+from .net import scan, verify_exit
 from .runner import RunOptions, run
 
 

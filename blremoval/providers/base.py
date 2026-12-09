@@ -10,7 +10,7 @@ Yeni bir liste eklemek = bu sınıftan türeyip 4 şeyi doldurmak:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable
 
 from ..config import Proxy
